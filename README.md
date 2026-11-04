@@ -104,7 +104,7 @@ The project plans to use the following technologies:
 | React Native / Expo | Cross-platform mobile application |
 | TypeScript | Frontend and game logic |
 | Supabase Authentication | User registration and authentication |
-| Supabase Firestore | Game rooms, player data, prompts, and game state |
+| Supabase | Game rooms, player data, prompts, and game state |
 | Supabase Cloud Storage | Storing uploaded photos |
 | Git / GitHub | Version control and team collaboration |
 | Visual Studio Code | Development environment |
