@@ -1,0 +1,228 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { AppState, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { Mode } from "../game/engine";
+import { supabase } from "../lib/supabase";
+import { ensureGuest, partyError, partyRpc, type Party } from "./service";
+
+type PartyContext = {
+  party: Party | null;
+  userId: string | null;
+  name: string;
+  setName: (name: string) => void;
+  connection: "connecting" | "live" | "reconnecting";
+  error: string;
+  create: (mode: Mode) => Promise<void>;
+  join: (code: string) => Promise<void>;
+  leave: () => Promise<void>;
+  ready: (ready: boolean) => Promise<void>;
+  settings: (timer: number, lives: number, rounds: number) => Promise<void>;
+  retry: () => Promise<void>;
+};
+const Context = createContext<PartyContext | null>(null);
+const nameKey = "ihunt.party.displayName";
+
+export function PartyProvider({ children }: { children: React.ReactNode }) {
+  const [party, setParty] = useState<Party | null>(null);
+  const current = useRef<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [name, updateName] = useState("");
+  const [connection, setConnection] =
+    useState<PartyContext["connection"]>("connecting");
+  const [error, setError] = useState("");
+  const mounted = useRef(true);
+
+  const attach = useCallback((snapshot: Party | null) => {
+    if (!snapshot) setConnection("live");
+    else if (current.current !== snapshot.id) setConnection("connecting");
+    current.current = snapshot?.id ?? null;
+    setParty(snapshot);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const id = current.current;
+    if (!id) return;
+    const snapshot = await partyRpc<Party>("party_snapshot", { p_room_id: id });
+    if (!mounted.current || current.current !== id) return;
+    setParty((old) =>
+      old?.id === snapshot.id && old.revision > snapshot.revision
+        ? old
+        : snapshot,
+    );
+    setError("");
+  }, []);
+
+  const retry = useCallback(async () => {
+    try {
+      const id = await ensureGuest();
+      if (!mounted.current) return;
+      setUserId(id);
+      const saved = await AsyncStorage.getItem(nameKey);
+      if (!mounted.current) return;
+      updateName((old) => old || saved || `Explorer ${id.slice(0, 4)}`);
+      const snapshot = await partyRpc<Party | null>("party_current");
+      if (!mounted.current) return;
+      attach(snapshot);
+      setError("");
+      if (!snapshot) setConnection("live");
+    } catch (e) {
+      if (mounted.current) {
+        setConnection("reconnecting");
+        setError(partyError(e));
+      }
+    }
+  }, [attach]);
+
+  useEffect(() => {
+    mounted.current = true;
+    void Promise.resolve().then(retry);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (Platform.OS !== "web") {
+        if (state === "active") supabase?.auth.startAutoRefresh();
+        else supabase?.auth.stopAutoRefresh();
+      }
+      if (state === "active")
+        void refresh().catch((e) => setError(partyError(e)));
+    });
+    return () => {
+      mounted.current = false;
+      subscription.remove();
+    };
+  }, [retry, refresh]);
+
+  const partyId = party?.id;
+  useEffect(() => {
+    if (!partyId || !supabase) return;
+    const client = supabase;
+    let cancelled = false;
+    const reload = () => {
+      void refresh().catch((e) => {
+        if (!cancelled) {
+          setError(partyError(e));
+          setConnection("reconnecting");
+        }
+      });
+    };
+    const channel = client
+      .channel(`party:${partyId}`, {
+        config: { broadcast: { replication_ready: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "party_rooms",
+          filter: `id=eq.${partyId}`,
+        },
+        reload,
+      )
+      .on("system", {}, (payload) => {
+        if (cancelled) return;
+        if (payload.status === "ok") {
+          setConnection("live");
+          reload();
+        } else if (payload.status === "error") {
+          setConnection("reconnecting");
+        }
+      })
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (status === "SUBSCRIBED") {
+          reload();
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          setConnection("reconnecting");
+        }
+      });
+    // Recover events missed during a reconnect. No per-second database reads/writes.
+    const interval = setInterval(reload, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      void client.removeChannel(channel);
+    };
+  }, [partyId, refresh]);
+
+  async function enter(
+    action: "party_create" | "party_join",
+    args: Record<string, unknown>,
+  ) {
+    const displayName = name.trim();
+    if (!displayName || displayName.length > 24)
+      throw new Error("Use a display name between 1 and 24 characters.");
+    const id = await ensureGuest();
+    setUserId(id);
+    const roomId = await partyRpc<string>(action, {
+      ...args,
+      p_name: displayName,
+    });
+    const snapshot = await partyRpc<Party>("party_snapshot", {
+      p_room_id: roomId,
+    });
+    attach(snapshot);
+    setError("");
+  }
+
+  return (
+    <Context.Provider
+      value={{
+        party,
+        userId,
+        name,
+        connection,
+        error,
+        setName: (value) => {
+          updateName(value);
+          void AsyncStorage.setItem(nameKey, value).catch(() => {});
+        },
+        retry,
+        create: (mode) => enter("party_create", { p_mode: mode }),
+        join: (code) =>
+          enter("party_join", { p_code: code.trim().toUpperCase() }),
+        leave: async () => {
+          if (!current.current) return;
+          await partyRpc("party_leave", { p_room_id: current.current });
+          attach(null);
+          setError("");
+          setConnection("live");
+        },
+        ready: async (value) => {
+          await partyRpc("party_ready", {
+            p_room_id: current.current,
+            p_ready: value,
+            p_name: name.trim(),
+          });
+          await refresh();
+        },
+        settings: async (timer, lives, rounds) => {
+          await partyRpc("party_settings", {
+            p_room_id: current.current,
+            p_timer: timer,
+            p_lives: lives,
+            p_rounds: rounds,
+          });
+          await refresh();
+        },
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+
+export function useParty() {
+  const context = useContext(Context);
+  if (!context) throw new Error("Missing party provider");
+  return context;
+}

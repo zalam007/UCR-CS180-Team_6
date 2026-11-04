@@ -22,6 +22,9 @@ import * as Haptics from "expo-haptics";
 import { useGame } from "./game/context";
 import { photos, prompts, type Mode, type Player } from "./game/engine";
 import { demoService } from "./game/services";
+import { useParty } from "./party/context";
+import { PartyLobby, PartyName } from "./party/components";
+import { partyError } from "./party/service";
 import {
   Art,
   Avatar,
@@ -266,10 +269,17 @@ const sampleInvite: { playerCount: number; status: "lobby" | "playing" } = {
 };
 
 export function Home() {
-  const { name, create } = useGame();
+  const { create } = useGame();
+  const { party } = useParty();
   const [invite, setInvite] = useState(true);
   return (
     <Shell home>
+      {party && (
+        <Button
+          title={`Return to room ${party.code}`}
+          onPress={() => go("party")}
+        />
+      )}
       {invite && (
         <Card style={{ backgroundColor: "#EAF0DD", padding: 12, gap: 10 }}>
           <View style={s.row}>
@@ -281,7 +291,7 @@ export function Home() {
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
               >
-                Joshua invited you to Album Hunt
+                Demo: Joshua invited you to Album Hunt
               </Text>
               <Text style={st.small}>
                 {sampleInvite.playerCount} players ·{" "}
@@ -364,6 +374,21 @@ function ModeDetails() {
   const { mode } = useLocalSearchParams<{ mode: Mode }>();
   const m = modes.find((x) => x.id === mode) || modes[0];
   const { create } = useGame();
+  const party = useParty();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function createParty() {
+    setBusy(true);
+    setError("");
+    try {
+      await party.create(m.id);
+      go("party");
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Shell title="The adventure">
       <View style={[st.artHero, { backgroundColor: m.color }]}>
@@ -400,17 +425,49 @@ function ModeDetails() {
       <Button
         title="Create a room"
         icon="plus"
+        loading={busy}
+        disabled={
+          !party.name.trim() ||
+          !!party.party ||
+          party.connection === "connecting"
+        }
+        onPress={() => void createParty()}
+      />
+      <PartyName />
+      {!!error && <Note error>{error}</Note>}
+      {!!party.error && <Note error>{party.error}</Note>}
+      {!!party.error && (
+        <Button
+          title="Retry party connection"
+          secondary
+          onPress={() => void party.retry()}
+        />
+      )}
+      {party.party && (
+        <Button
+          title={`Return to room ${party.party.code}`}
+          secondary
+          onPress={() => go("party")}
+        />
+      )}
+      <Button title="Join with a code" secondary onPress={() => go("join")} />
+      <Note>
+        Party rooms connect real players. Shared rounds and photo uploads are
+        coming next.
+      </Note>
+      <Button
+        title="Play a solo demo"
+        secondary
         onPress={() => {
           create(m.id);
           go("lobby");
         }}
       />
-      <Button title="Join with a code" secondary onPress={() => go("join")} />
     </Shell>
   );
 }
 function Join() {
-  const { create } = useGame();
+  const party = useParty();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -418,11 +475,10 @@ function Join() {
     setBusy(true);
     setError("");
     try {
-      await demoService.join(code.trim().toUpperCase());
-      create("album", true);
-      go("lobby");
+      await party.join(code);
+      go("party");
     } catch (e) {
-      setError((e as Error).message);
+      setError(partyError(e));
     } finally {
       setBusy(false);
     }
@@ -432,11 +488,12 @@ function Join() {
       <Art mode="album" large />
       <Title>Got an invite?</Title>
       <Body>Pop in your room code. The adventure is better together.</Body>
+      <PartyName />
       <Field
         label="ROOM CODE"
         value={code}
         onChangeText={setCode}
-        placeholder="JNGLE6"
+        placeholder="Six-character invite code"
       />
       <Button
         title="Paste code"
@@ -444,14 +501,29 @@ function Join() {
         icon="clipboard"
         onPress={async () => setCode(await Clipboard.getStringAsync())}
       />
-      {error && <Note error>{error}</Note>}
+      {!!error && <Note error>{error}</Note>}
+      {!!party.error && <Note error>{party.error}</Note>}
+      {!!party.error && (
+        <Button
+          title="Retry party connection"
+          secondary
+          onPress={() => void party.retry()}
+        />
+      )}
       <Button
         title="Join room"
         loading={busy}
-        disabled={code.length < 6}
+        disabled={code.trim().length !== 6 || !party.name.trim()}
         onPress={join}
       />
-      <Note>Demo room: JNGLE6 · Full room: FULL00 · Expired: EXPIRE</Note>
+      {party.party && (
+        <Button
+          title={`Return to room ${party.party.code}`}
+          secondary
+          onPress={() => go("party")}
+        />
+      )}
+      <Note>Ask your host for the code shown in their party lobby.</Note>
     </Shell>
   );
 }
@@ -1498,6 +1570,12 @@ function GameRound() {
 }
 export function Screens({ screen }: { screen: string }) {
   switch (screen) {
+    case "party":
+      return (
+        <Shell title="Party room">
+          <PartyLobby onHome={enterHome} />
+        </Shell>
+      );
     case "home":
       return <Home />;
     case "mode":
