@@ -103,9 +103,9 @@ The project plans to use the following technologies:
 |---|---|
 | React Native / Expo | Cross-platform mobile application |
 | TypeScript | Frontend and game logic |
-| Firebase Authentication | User registration and authentication |
-| Firebase Firestore | Game rooms, player data, prompts, and game state |
-| Firebase Cloud Storage | Storing uploaded photos |
+| Supabase Authentication | User registration and authentication |
+| Supabase Firestore | Game rooms, player data, prompts, and game state |
+| Supabase Cloud Storage | Storing uploaded photos |
 | Git / GitHub | Version control and team collaboration |
 | Visual Studio Code | Development environment |
 | Android Studio / Physical Devices | Application testing |
@@ -121,7 +121,7 @@ The system is organized into three primary components:
 
 **Application Logic:** TypeScript modules manage authentication flows, game rooms, prompts, timers, turn management, lives, and photo submissions.
 
-**Backend:** Firebase provides authentication, persistent storage, and shared game data to support multiplayer functionality.
+**Backend:** Supabase provides authentication, persistent storage, and shared game data to support multiplayer functionality.
 
 This architecture emphasizes separation of concerns, modularity, and maintainability.
 
@@ -168,14 +168,6 @@ The main technical challenges include:
 - Maintaining a responsive and intuitive user interface.
 
 To keep development manageable, the initial version will prioritize two-player private games, predefined prompts, a basic life system, and manual photo review before implementing additional features.
-
-## Project Scope
-
-iHunt is being developed as part of the University of California, Riverside's CS180 Software Engineering course.
-
-The project focuses on applying software engineering concepts such as requirements analysis, software architecture, modular design, version control, collaborative development, and testing.
-
-The primary objective is to deliver a functional multiplayer mobile game within the academic quarter.
 
 ## Team
 
