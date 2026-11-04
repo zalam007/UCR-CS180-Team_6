@@ -171,14 +171,6 @@ The main technical challenges include:
 
 To keep development manageable, the initial version will prioritize two-player private games, predefined prompts, a basic life system, and manual photo review before implementing additional features.
 
-## Project Scope
-
-iHunt is being developed as part of the University of California, Riverside's CS180 Software Engineering course.
-
-The project focuses on applying software engineering concepts such as requirements analysis, software architecture, modular design, version control, collaborative development, and testing.
-
-The primary objective is to deliver a functional multiplayer mobile game within the academic quarter.
-
 ## Team
 
 **Team 6 — CS180**
