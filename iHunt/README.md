@@ -1,6 +1,12 @@
 ﻿# iHunt
 
-An Expo SDK 58 / React Native / TypeScript frontend with an original jungle arcade design. The entry screen offers Sign In, Create Account, and Skip. Skip opens the playable demo without credentials.
+An Expo SDK 58 / React Native / TypeScript frontend with an original jungle arcade design. Supabase guest identities and shared invite-code lobbies form the first multiplayer milestone. The original local game remains available as **Play a solo demo**. Email/password accounts and shared game rounds are not connected yet.
+
+## Set up multiplayer lobbies
+
+Follow [the Supabase setup and two-player test guide](../supabase/README.md). Apply the initial SQL migration once, enable anonymous sign-ins, and configure `iHunt/.env.local` using `.env.example`. The project URL and publishable key connect Expo to Supabase; the GitHub integration alone does not connect the running app.
+
+Run `npx.cmd expo start --web` inside this folder and open its URL in Chrome and Edge to simulate two players. The host selects a mode and **Create a room**; the other player uses **Join with a room code**. Both see real member, readiness, and host-setting updates. Refresh restores the current guest's room. Shared rounds and photo uploads are a later milestone.
 
 ## Run on your phone
 
@@ -26,17 +32,19 @@ Keep the terminal/server running. Each server session can generate a different U
 - Anonymous Battle entries, disabled self-votes, one confirmed vote, cumulative points, shared winners, and no AI challenge in Battle.
 - Permission errors, full/unavailable/invalid room codes, missed submissions, review failure with preserved lives, simulated disconnect/reconnect, and upload failure/retry.
 
-Demo room code: **JNGLE6**. Full room: **FULL00**. Expired room: **EXPIRE**. Set the round timer and lives/rounds in the host lobby for a quick test.
+The solo demo uses **JNGLE6** with simulated friends. The real join screen requires a code created by a live party host; it does not accept the hardcoded demo codes. Set the round timer and lives/rounds in the solo demo lobby for a quick game test.
 
 The simulated crew is Zami, Stephen, Edward, and Joshua. Other players submit after 7–13 seconds; after round one, one player deliberately misses each round to exercise elimination. Review outcomes are Stephen accepted, Edward rejected, Joshua unavailable. Gameplay exposes labeled controls to simulate disconnection and a failed next upload. A retry then succeeds.
 
 ## Integration boundaries
 
-This is a **local prototype**, not networked multiplayer. Authentication only validates input; it creates no account, stores no password, and sends no reset email. Friends, rooms, invitations, uploads, AI decisions, and opponent votes are simulated. The disconnect control preserves the existing in-memory phase/deadline; app termination and page refresh do not restore a session. Sample photography uses remote Unsplash URLs and needs network access. Native camera and picker behavior must be checked on a physical phone.
+The **party lobby** uses Supabase anonymous authentication, persistent rooms/membership, access rules, and realtime updates. `src/party` contains its context, UI, and client service; `src/lib/supabase.ts` initializes the client. The database is defined in the repository-root `supabase/` directory.
+
+The **solo game** is a local prototype. Email/password forms, friends, sample invitations, photo uploads, AI decisions, and opponent votes remain simulated. Password reset sends no email. Solo game state is held in memory and does not survive refresh. Sample photography uses remote Unsplash URLs and needs network access. Native camera and picker behavior must be checked on a physical phone.
 
 `src/game/engine.ts` contains the typed game model and reducer. `src/game/services.ts` defines the service interface and mock implementation; `src/game/context.tsx` runs the simulated opponents and deadlines. `src/ui` contains shared design tokens, typography, controls, vector illustrations, and photo frames. Routes live under `src/app`.
 
-Production still needs authenticated accounts, persisted profiles/friends, real rooms/invites, object storage, realtime synchronization, and server-authoritative deadlines, voting, review decisions, departures, and reconnect recovery. Private AI credentials belong on the server. Push notifications and game sounds are explicitly unavailable in the demo.
+Production still needs permanent accounts, profiles/friends, photo storage, synchronized game phases, and server-authoritative deadlines, voting, reviews and results. The live lobby does not start a simulated game for connected users. Private AI credentials belong on the server. Push notifications and game sounds are unavailable.
 
 ## Verify
 

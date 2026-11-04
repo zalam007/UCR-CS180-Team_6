@@ -2,6 +2,8 @@
 
 **A Multiplayer Photo Scavenger Hunt Mobile Game**
 
+Current implementation: the Expo app includes Supabase guest authentication and shared invite-code lobbies, plus a playable solo game demo. Shared rounds, photo uploads, permanent accounts, and voting are future milestones. Start with [the Supabase setup guide](supabase/README.md) and [the app README](iHunt/README.md).
+
 ## Overview
 
 iHunt is a multiplayer mobile game that challenges friends to complete photo-based scavenger hunts. Players take turns receiving random photo prompts and must submit a matching picture before the countdown timer expires.
@@ -103,9 +105,9 @@ The project plans to use the following technologies:
 |---|---|
 | React Native / Expo | Cross-platform mobile application |
 | TypeScript | Frontend and game logic |
-| Supabase Authentication | User registration and authentication |
-| Supabase | Game rooms, player data, prompts, and game state |
-| Supabase Cloud Storage | Storing uploaded photos |
+| Supabase Auth | Guest identities; permanent accounts planned |
+| Supabase PostgreSQL / Realtime | Shared rooms, membership, and lobby settings |
+| Supabase Storage (planned) | Storing uploaded photos |
 | Git / GitHub | Version control and team collaboration |
 | Visual Studio Code | Development environment |
 | Android Studio / Physical Devices | Application testing |
@@ -121,7 +123,7 @@ The system is organized into three primary components:
 
 **Application Logic:** TypeScript modules manage authentication flows, game rooms, prompts, timers, turn management, lives, and photo submissions.
 
-**Backend:** Supabase provides authentication, persistent storage, and shared game data to support multiplayer functionality.
+**Backend:** Supabase provides guest authentication, persistent rooms, and realtime lobby updates. Storage and trusted shared-game operations will be connected in later milestones.
 
 This architecture emphasizes separation of concerns, modularity, and maintainability.
 

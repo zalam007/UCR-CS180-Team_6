@@ -1,6 +1,6 @@
 # iHunt design and app flow
 
-This document describes the current mobile frontend and playable demo. It is a snapshot of the design so far and can evolve with the project.
+This document describes the mobile frontend, playable solo demo, and Supabase party-lobby integration. See [the setup guide](../supabase/README.md) to apply the database migration and connect a Supabase project.
 
 ## The idea
 
@@ -46,9 +46,15 @@ The Friends and profile controls are in the top bar. Friends can be searched and
 
 Each mode has an introduction screen with its instructions and options to create a room or join one. Default round timers are 30 seconds for Album Hunt and 60 seconds for Live Hunt and Photo Battle. The host can change the timer and lives or round count in the lobby.
 
-### Rooms and lobby
+### Live party rooms
 
-A player can create a room, accept the sample invitation, or enter a room code. In the demo, `JNGLE6` opens a sample room; `FULL00` and `EXPIRE` demonstrate error states. The lobby shows the room code, players, host, and game settings. It includes controls to copy or share the code, invite friends, start the game, and leave the room. A host needs at least two players to start.
+Guest identities are created or restored through Supabase anonymous authentication. A player selects a mode, enters a display name, and creates a real room with a unique six-character code. Another player enters that code to join. Both clients see the same member list, names, readiness, and host-controlled settings. Rooms support eight players, one current room per guest, refresh recovery, and host transfer to the next member when the host explicitly leaves. Rooms expire after 24 hours. Closing a tab keeps the guest's place; clearing browser storage loses that guest identity.
+
+Database permissions restrict reads to room members. Validated database functions handle mutations, capacity and host permissions. Supabase Realtime publishes room revisions; clients fetch the authorized snapshot when it changes, with periodic recovery reads. Live lobbies do not start shared rounds yet.
+
+### Solo demo lobby
+
+**Play a solo demo** on a mode screen, or accepting the explicitly labeled sample invitation, opens a local simulated room. It uses `JNGLE6`, simulated players, copy/share controls, host settings, and a local Start control. The live join screen accepts real party codes rather than demo codes.
 
 ### A round
 
@@ -60,7 +66,7 @@ A player can create a room, accept the sample invitation, or enter a room code. 
 
 ## Current limitations
 
-The app is a local frontend prototype. Other players, invitations, room membership, votes, uploads, and photo reviews are simulated; the invite count and status are not live. Game state is held in memory and is not restored after the app is closed or refreshed. Camera and photo-library access use device permissions, and sample photos need a network connection.
+The party lobby is connected to Supabase once its migration and app environment are configured. Shared rounds, photo storage, and permanent accounts are not implemented. The solo game's other players, invitations, votes, uploads, and photo reviews remain simulated. Solo game state is held in memory and is not restored after refresh. Camera and photo-library access use device permissions, and sample photos need a network connection.
 
 Real accounts, persistent profiles and friends, live rooms and invitations, photo storage, synchronized game state, and server-controlled deadlines and results still need backend integration. Push notifications and game sounds are not connected.
 

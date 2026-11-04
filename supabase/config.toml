@@ -1,0 +1,9 @@
+# Repository-root Supabase project. GitHub integration working directory: .
+project_id = "ihunt"
+
+[auth]
+enabled = true
+enable_anonymous_sign_ins = true
+
+[db.migrations]
+enabled = true

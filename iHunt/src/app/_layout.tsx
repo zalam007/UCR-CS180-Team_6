@@ -7,6 +7,7 @@ import {
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { ActivityIndicator, View } from "react-native";
 import { GameProvider } from "../game/context";
+import { PartyProvider } from "../party/context";
 export default function Layout() {
   const [loaded, error] = useFonts({
     Fredoka_600SemiBold,
@@ -26,15 +27,17 @@ export default function Layout() {
       </View>
     );
   return (
-    <GameProvider>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: "#FFF7E5" },
-          animation: "slide_from_right",
-        }}
-      />
-    </GameProvider>
+    <PartyProvider>
+      <GameProvider>
+        <StatusBar style="dark" />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: "#FFF7E5" },
+            animation: "slide_from_right",
+          }}
+        />
+      </GameProvider>
+    </PartyProvider>
   );
 }
