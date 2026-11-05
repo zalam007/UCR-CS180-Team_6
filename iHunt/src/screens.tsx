@@ -1368,7 +1368,19 @@ function GameScreen() {
                   />
                 </>
               )}
-              {error && <Note error>{error}</Note>}
+              {error && (
+                <Card>
+                  <Label>UPLOAD FAILED</Label>
+                  <Note error>{error}</Note>
+                  {selected && !busy && seconds > 0 && connected && (
+                    <Button
+                      title="Retry upload"
+                      icon="refresh-cw"
+                      onPress={submit}
+                    />
+                  )}
+                </Card>
+              )}
               <Note>
                 One photo. One shot at glory. You can replace it until you
                 submit.
