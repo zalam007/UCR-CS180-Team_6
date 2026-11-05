@@ -1,0 +1,440 @@
+/* global __dirname */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { PGlite } = require("@electric-sql/pglite");
+
+test("multiplayer phases, media permissions, challenges, scoring and cleanup", async (t) => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth; create table auth.users(id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+      grant usage on schema auth to anon,authenticated,service_role;
+      create publication supabase_realtime;
+      create schema storage;
+      create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+      create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text unique,owner_id text,metadata jsonb);
+      alter table storage.objects enable row level security;
+      grant usage on schema storage to authenticated,service_role;
+      grant select,insert,update,delete on storage.objects to authenticated;
+    `);
+    for (const file of [
+      "20261104000100_party_lobbies.sql",
+      "20261104000200_multiplayer_games.sql",
+    ]) {
+      await db.exec(
+        fs.readFileSync(
+          path.join(__dirname, "../../supabase/migrations", file),
+          "utf8",
+        ),
+      );
+    }
+    const users = [randomUUID(), randomUUID(), randomUUID()];
+    for (const id of users)
+      await db.query("insert into auth.users values($1)", [id]);
+    async function as(user, expression, args = [], role = "authenticated") {
+      return db.transaction(async (tx) => {
+        await tx.exec(`set local role ${role}`);
+        await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [
+          user || "",
+        ]);
+        return (await tx.query(`select ${expression} as value`, args)).rows[0]
+          .value;
+      });
+    }
+    const party = (user, room) => as(user, "public.party_snapshot($1)", [room]);
+    const advance = (user, state) =>
+      as(user, "public.game_advance($1,$2,$3)", [
+        state.id,
+        state.match.id,
+        state.match.round.id,
+      ]);
+    async function deadline(state) {
+      await db.query(
+        "update private.game_rounds set deadline=clock_timestamp()-interval '1 second' where id=$1",
+        [state.match.round.id],
+      );
+    }
+    async function openSubmission(user, state) {
+      await db.query(
+        "update private.game_rounds set starts_at=clock_timestamp()-interval '4 seconds',deadline=clock_timestamp()-interval '1 second' where id=$1",
+        [state.match.round.id],
+      );
+      return advance(user, state);
+    }
+    async function makeRoom(mode, lives = 1, rounds = 1) {
+      const room = await as(users[0], "public.party_create($1,'Host')", [mode]);
+      const state = await party(users[0], room);
+      await as(users[1], "public.party_join($1,'Guest')", [state.code]);
+      await as(users[0], "public.party_settings($1,15,$2,$3)", [
+        room,
+        lives,
+        rounds,
+      ]);
+      await as(users[1], "public.party_ready($1,true,'Guest')", [room]);
+      return party(users[0], room);
+    }
+    async function start(state) {
+      return as(users[0], "public.game_start($1,$2,$3)", [
+        state.id,
+        state.revision,
+        randomUUID(),
+      ]);
+    }
+    async function upload(user, state, valid = true) {
+      const request = randomUUID();
+      const u = await as(user, "public.game_reserve_upload($1,$2)", [
+        state.match.round.id,
+        request,
+      ]);
+      await db.query(
+        "insert into storage.objects(bucket_id,name,owner_id,metadata) values('game-photos',$1,$2,$3)",
+        [
+          u.object_path,
+          user,
+          JSON.stringify({ size: 100, mimetype: "image/jpeg" }),
+        ],
+      );
+      if (valid)
+        await as(
+          null,
+          "public.game_upload_validated($1,10,10)",
+          [u.id],
+          "service_role",
+        );
+      return { ...u, request };
+    }
+    const submit = (user, state, u) =>
+      as(user, "public.game_submit($1,$2,$3)", [
+        state.match.round.id,
+        u.id,
+        u.request,
+      ]);
+    let state, a, b;
+
+    await t.test("all-ready host start is atomic and repeatable", async () => {
+      state = await makeRoom("album");
+      await assert.rejects(
+        as(users[1], "public.game_start($1,$2,$3)", [
+          state.id,
+          state.revision,
+          randomUUID(),
+        ]),
+        /Only the host/,
+      );
+      await as(users[1], "public.party_ready($1,false,'Guest')", [state.id]);
+      state = await party(users[0], state.id);
+      await assert.rejects(start(state), /Everyone must be ready/);
+      await as(users[1], "public.party_ready($1,true,'Guest')", [state.id]);
+      state = await party(users[0], state.id);
+      const request = randomUUID();
+      state = await as(users[0], "public.game_start($1,$2,$3)", [
+        state.id,
+        state.revision,
+        request,
+      ]);
+      const again = await as(users[0], "public.game_start($1,$2,$3)", [
+        state.id,
+        0,
+        request,
+      ]);
+      assert.equal(again.match.id, state.match.id);
+      assert.equal(state.match.round.phase, "countdown");
+      assert.equal(
+        (await party(users[1], state.id)).match.round.prompt,
+        state.match.round.prompt,
+      );
+      await assert.rejects(
+        as(users[2], "public.game_snapshot($1)", [state.id]),
+        /Join this room/,
+      );
+      await assert.rejects(
+        as(users[0], "public.game_reserve_upload($1,$2)", [
+          state.match.round.id,
+          randomUUID(),
+        ]),
+        /deadline/,
+      );
+    });
+    await t.test(
+      "uploads are owned, immutable, validated and hidden before reveal",
+      async () => {
+        state = await openSubmission(users[0], state);
+        assert.equal(state.match.round.phase, "submission");
+        a = await upload(users[0], state, false);
+        await assert.rejects(submit(users[0], state, a), /validation/);
+        await assert.rejects(
+          as(users[0], "public.game_upload_validated($1,10,10)", [a.id]),
+          /permission denied/,
+        );
+        await as(
+          null,
+          "public.game_upload_validated($1,10,10)",
+          [a.id],
+          "service_role",
+        );
+        await assert.rejects(submit(users[1], state, a), /does not belong/);
+        state = await submit(users[0], state, a);
+        assert.equal(
+          (await party(users[1], state.id)).match.round.entries.length,
+          0,
+        );
+        const entry = state.match.round.entries[0].id;
+        assert.deepEqual(
+          await as(users[1], "public.game_media_access($1)", [[entry]]),
+          [],
+        );
+        await assert.rejects(
+          as(users[1], "(select count(*) from private.game_entries)"),
+          /permission denied/,
+        );
+        b = await upload(users[1], state);
+        state = await submit(users[1], state, b);
+        assert.equal(state.match.round.phase, "review");
+        assert.equal(state.match.round.entries.length, 2);
+        assert.equal(
+          (await submit(users[0], state, a)).match.round.entries.length,
+          2,
+        );
+      },
+    );
+    await t.test(
+      "a challenge automatically rejects once, with one authoritative life deduction",
+      async () => {
+        const own = state.match.round.entries.find(
+          (e) => e.author_id === users[0],
+        );
+        await assert.rejects(
+          as(users[0], "public.game_challenge($1,$2)", [
+            state.match.round.id,
+            own.id,
+          ]),
+          /another player/,
+        );
+        state = await as(users[1], "public.game_challenge($1,$2)", [
+          state.match.round.id,
+          own.id,
+        ]);
+        await as(users[1], "public.game_challenge($1,$2)", [
+          state.match.round.id,
+          own.id,
+        ]);
+        assert.equal(
+          state.match.players.find((p) => p.user_id === users[0]).lives,
+          1,
+          "life loss happens once at settlement",
+        );
+        await deadline(state);
+        state = await advance(users[0], state);
+        assert.equal(state.match.round.phase, "summary");
+        assert.equal(
+          state.match.players.find((p) => p.user_id === users[0]).lives,
+          0,
+        );
+        const twice = await advance(users[1], state);
+        assert.equal(
+          twice.match.players.find((p) => p.user_id === users[0]).lives,
+          0,
+        );
+        await deadline(state);
+        state = await advance(users[1], state);
+        assert.equal(state.match.status, "finished");
+        assert.deepEqual(state.match.winners, [users[1]]);
+        assert.ok(state.match.media_expires_at);
+        assert.equal(
+          (await as(users[1], "public.party_current()")).match.id,
+          state.match.id,
+        );
+      },
+    );
+    await t.test(
+      "rematch preserves history, resets readiness and uses a new match ID",
+      async () => {
+        const old = state.match.id;
+        state = await as(users[0], "public.game_rematch($1,$2)", [
+          state.id,
+          old,
+        ]);
+        assert.equal(state.match, null);
+        assert.equal(
+          state.members.every((m) => !m.ready),
+          true,
+        );
+        await as(users[0], "public.party_ready($1,true,'Host')", [state.id]);
+        await as(users[1], "public.party_ready($1,true,'Guest')", [state.id]);
+        state = await start(await party(users[0], state.id));
+        assert.notEqual(state.match.id, old);
+        assert.equal(
+          (
+            await db.query(
+              "select status from private.game_matches where id=$1",
+              [old],
+            )
+          ).rows[0].status,
+          "finished",
+        );
+        await as(users[0], "public.party_leave($1)", [state.id]);
+        const remaining = await party(users[1], state.id);
+        assert.equal(remaining.host_id, users[1]);
+        assert.equal(remaining.match.status, "finished");
+        await as(users[1], "public.party_leave($1)", [state.id]);
+      },
+    );
+    await t.test(
+      "Battle conceals authors, blocks self/duplicate votes and settles ties",
+      async () => {
+        state = await openSubmission(
+          users[0],
+          await start(await makeRoom("battle")),
+        );
+        a = await upload(users[0], state);
+        state = await submit(users[0], state, a);
+        b = await upload(users[1], state);
+        state = await submit(users[1], state, b);
+        state = await party(users[0], state.id);
+        assert.equal(state.match.round.phase, "voting");
+        assert.ok(
+          state.match.round.entries.every(
+            (e) => e.author_id === null && e.author_name === null,
+          ),
+        );
+        const mine = state.match.round.entries.find((e) => e.is_mine),
+          other = state.match.round.entries.find((e) => !e.is_mine);
+        await assert.rejects(
+          as(users[0], "public.game_vote($1,$2)", [
+            state.match.round.id,
+            mine.id,
+          ]),
+          /another player/,
+        );
+        await as(users[0], "public.game_vote($1,$2)", [
+          state.match.round.id,
+          other.id,
+        ]);
+        await assert.rejects(
+          as(users[0], "public.game_vote($1,$2)", [
+            state.match.round.id,
+            mine.id,
+          ]),
+          /already voted/,
+        );
+        state = await as(users[1], "public.game_vote($1,$2)", [
+          state.match.round.id,
+          mine.id,
+        ]);
+        assert.equal(state.match.round.phase, "summary");
+        assert.ok(state.match.players.every((p) => p.score === 1));
+        await deadline(state);
+        state = await advance(users[0], state);
+        assert.equal(state.match.outcome, "shared");
+        assert.equal(state.match.winners.length, 2);
+        await as(users[0], "public.party_leave($1)", [state.id]);
+        await as(users[1], "public.party_leave($1)", [state.id]);
+      },
+    );
+    await t.test(
+      "simultaneous misses cause a draw, not double penalties",
+      async () => {
+        state = await openSubmission(
+          users[0],
+          await start(await makeRoom("album")),
+        );
+        await deadline(state);
+        state = await advance(users[0], state);
+        assert.equal(state.match.round.phase, "summary");
+        assert.ok(state.match.players.every((p) => p.lives === 0));
+        await deadline(state);
+        state = await advance(users[1], state);
+        assert.equal(state.match.outcome, "draw");
+        assert.deepEqual(state.match.winners, []);
+      },
+    );
+    await t.test(
+      "cleanup claims only due objects, requires server credentials, and retries failures",
+      async () => {
+        const token = (
+          await db.query(
+            "select value from private.game_config where key='cleanup_token'",
+          )
+        ).rows[0].value;
+        await assert.rejects(
+          as(users[0], "public.game_cleanup_claim($1,100)", [token]),
+          /permission denied/,
+        );
+        await assert.rejects(
+          as(
+            null,
+            "public.game_cleanup_claim('wrong',100)",
+            [],
+            "service_role",
+          ),
+          /authorization/,
+        );
+        assert.deepEqual(
+          await as(
+            null,
+            "public.game_cleanup_claim($1,100)",
+            [token],
+            "service_role",
+          ),
+          [],
+        );
+        await db.exec(
+          "update private.game_cleanup set due_at=clock_timestamp()-interval '1 second'",
+        );
+        const claimed = await as(
+          null,
+          "public.game_cleanup_claim($1,100)",
+          [token],
+          "service_role",
+        );
+        assert.ok(claimed.length >= 4);
+        assert.deepEqual(
+          await as(
+            null,
+            "public.game_cleanup_claim($1,100)",
+            [token],
+            "service_role",
+          ),
+          [],
+        );
+        await as(
+          null,
+          "public.game_cleanup_complete($1,$2,'network failure')",
+          [token, claimed[0]],
+          "service_role",
+        );
+        const row = (
+          await db.query(
+            "select * from private.game_cleanup where object_path=$1",
+            [claimed[0]],
+          )
+        ).rows[0];
+        assert.equal(row.completed_at, null);
+        assert.equal(row.attempts, 1);
+        assert.equal(row.last_error, "network failure");
+        await as(
+          null,
+          "public.game_cleanup_complete($1,$2,null)",
+          [token, claimed[1]],
+          "service_role",
+        );
+        assert.ok(
+          (
+            await db.query(
+              "select completed_at from private.game_cleanup where object_path=$1",
+              [claimed[1]],
+            )
+          ).rows[0].completed_at,
+        );
+      },
+    );
+  } finally {
+    await db.close();
+  }
+});

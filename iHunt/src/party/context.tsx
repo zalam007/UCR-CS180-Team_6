@@ -25,6 +25,8 @@ type PartyContext = {
   ready: (ready: boolean) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
   retry: () => Promise<void>;
+  refresh: () => Promise<void>;
+  apply: (party: Party) => void;
 };
 const Context = createContext<PartyContext | null>(null);
 const nameKey = "ihunt.party.displayName";
@@ -43,7 +45,14 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
     if (!snapshot) setConnection("live");
     else if (current.current !== snapshot.id) setConnection("connecting");
     current.current = snapshot?.id ?? null;
-    setParty(snapshot);
+    setParty(snapshot ? { ...snapshot, received_at: Date.now() } : null);
+  }, []);
+
+  const apply = useCallback((snapshot: Party) => {
+    if (current.current !== snapshot.id) return;
+    const stamped = { ...snapshot, received_at: Date.now() };
+    setParty((old) => (old && old.revision > stamped.revision ? old : stamped));
+    setError("");
   }, []);
 
   const refresh = useCallback(async () => {
@@ -51,13 +60,8 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
     if (!id) return;
     const snapshot = await partyRpc<Party>("party_snapshot", { p_room_id: id });
     if (!mounted.current || current.current !== id) return;
-    setParty((old) =>
-      old?.id === snapshot.id && old.revision > snapshot.revision
-        ? old
-        : snapshot,
-    );
-    setError("");
-  }, []);
+    apply(snapshot);
+  }, [apply]);
 
   const retry = useCallback(async () => {
     try {
@@ -187,6 +191,8 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
           void AsyncStorage.setItem(nameKey, value).catch(() => {});
         },
         retry,
+        refresh,
+        apply,
         create: (mode) => enter("party_create", { p_mode: mode }),
         join: (code) =>
           enter("party_join", { p_code: code.trim().toUpperCase() }),

@@ -1,6 +1,6 @@
 # iHunt party database
 
-This directory lives at the **repository root**, alongside `iHunt/`. It implements the first multiplayer milestone: guest identities and a shared lobby. It does not implement shared game rounds, uploads, voting, or account signup.
+This directory lives at the **repository root**, alongside `iHunt/`. The first migration creates guest lobbies. The later game migration, Edge Function and cleanup schedule add shared rounds, uploads, challenges, voting and rematches. Follow [MULTIPLAYER_SETUP.md](MULTIPLAYER_SETUP.md) after the initial setup below. Permanent account signup is not implemented.
 
 ## Apply the initial database setup
 
@@ -39,7 +39,7 @@ Use Chrome and Edge, or a regular and an incognito browser window, at the **same
 7. Refresh B's lobby: the same guest and room are restored.
 8. A leaves: B becomes host. After the last member leaves, the code cannot be joined again.
 
-The live lobby intentionally has no Start control until shared rounds are implemented. **Play a solo demo** on a mode screen opens the original simulated game.
+After the multiplayer deployment, the host has a **Start the hunt** control enabled when two or more players are all ready. **Play a solo demo** on a mode screen opens the original simulated game.
 
 ## Permissions and synchronization
 

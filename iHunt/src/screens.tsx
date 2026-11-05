@@ -452,8 +452,8 @@ function ModeDetails() {
       )}
       <Button title="Join with a code" secondary onPress={() => go("join")} />
       <Note>
-        Party rooms connect real players. Shared rounds and photo uploads are
-        coming next.
+        Party rooms connect real players with shared rounds and photo
+        submissions.
       </Note>
       <Button
         title="Play a solo demo"

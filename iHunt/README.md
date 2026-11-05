@@ -1,12 +1,14 @@
 ﻿# iHunt
 
-An Expo SDK 58 / React Native / TypeScript frontend with an original jungle arcade design. Supabase guest identities and shared invite-code lobbies form the first multiplayer milestone. The original local game remains available as **Play a solo demo**. Email/password accounts and shared game rounds are not connected yet.
+An Expo SDK 58 / React Native / TypeScript game with an original jungle arcade design. Supabase powers guest identities, invite-code parties, shared rounds, private photo submissions, challenges, Battle voting, results and rematches. The original local game remains available as **Play a solo demo**. Email/password account forms are still simulated.
 
 ## Set up multiplayer lobbies
 
 Follow [the Supabase setup and two-player test guide](../supabase/README.md). Apply the initial SQL migration once, enable anonymous sign-ins, and configure `iHunt/.env.local` using `.env.example`. The project URL and publishable key connect Expo to Supabase; the GitHub integration alone does not connect the running app.
 
-Run `npx.cmd expo start --web` inside this folder and open its URL in Chrome and Edge to simulate two players. The host selects a mode and **Create a room**; the other player uses **Join with a room code**. Both see real member, readiness, and host-setting updates. Refresh restores the current guest's room. Shared rounds and photo uploads are a later milestone.
+For actual gameplay, follow [the multiplayer deployment guide](../supabase/MULTIPLAYER_SETUP.md) after the lobby setup: apply the new game migration, deploy `game-media`, and apply the cleanup schedule. Run `npx.cmd expo start --web` inside this folder and open its URL in Chrome and Edge. The host creates a room; the other player joins its code. Everyone readies, then the host starts. Refresh restores the guest's current match; explicit leaving forfeits it.
+
+Live Album/Live Hunt challenges automatically succeed for now: the challenged photo is rejected and its owner loses one life at round settlement. No self-challenge or duplicate penalty. Battle votes are anonymous until summary, one per player, with no self-voting. Photos are temporary: finished matches have a fifteen-minute grace period before scheduled removal. File validation and scheduled deletion require the deployed Edge Function and schedule, not just the frontend code.
 
 ## Run on your phone
 
@@ -38,13 +40,13 @@ The simulated crew is Zami, Stephen, Edward, and Joshua. Other players submit af
 
 ## Integration boundaries
 
-The **party lobby** uses Supabase anonymous authentication, persistent rooms/membership, access rules, and realtime updates. `src/party` contains its context, UI, and client service; `src/lib/supabase.ts` initializes the client. The database is defined in the repository-root `supabase/` directory.
+The **live game** uses Supabase anonymous authentication, persistent rooms and match state, access rules, private Storage, and realtime room revisions. `src/party` owns party/session state; `src/multiplayer` contains network gameplay, photo preparation and screens. `src/lib/supabase.ts` initializes the client. Database migrations and Edge Functions live in the repository-root `supabase/` directory.
 
 The **solo game** is a local prototype. Email/password forms, friends, sample invitations, photo uploads, AI decisions, and opponent votes remain simulated. Password reset sends no email. Solo game state is held in memory and does not survive refresh. Sample photography uses remote Unsplash URLs and needs network access. Native camera and picker behavior must be checked on a physical phone.
 
 `src/game/engine.ts` contains the typed game model and reducer. `src/game/services.ts` defines the service interface and mock implementation; `src/game/context.tsx` runs the simulated opponents and deadlines. `src/ui` contains shared design tokens, typography, controls, vector illustrations, and photo frames. Routes live under `src/app`.
 
-Production still needs permanent accounts, profiles/friends, photo storage, synchronized game phases, and server-authoritative deadlines, voting, reviews and results. The live lobby does not start a simulated game for connected users. Private AI credentials belong on the server. Push notifications and game sounds are unavailable.
+Production still needs permanent accounts, profiles/friends, stronger abuse controls, and real-device camera testing. Current photo challenges are deliberately automatic-success rather than AI judgments. Live Hunt requests camera capture but cannot prove freshness against a modified client. Push notifications and game sounds are unavailable. The app does not require any AI credentials.
 
 ## Verify
 

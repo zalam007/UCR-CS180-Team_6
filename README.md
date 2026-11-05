@@ -2,7 +2,7 @@
 
 **A Multiplayer Photo Scavenger Hunt Mobile Game**
 
-Current implementation: the Expo app includes Supabase guest authentication and shared invite-code lobbies, plus a playable solo game demo. Shared rounds, photo uploads, permanent accounts, and voting are future milestones. Start with [the Supabase setup guide](supabase/README.md) and [the app README](iHunt/README.md).
+Current implementation: the Expo app includes Supabase guests, invite-code parties, shared rounds, private photo uploads, automatic-success challenges, Battle voting, results and rematches, plus a solo demo. Deploy the migrations and photo function using [the multiplayer setup guide](supabase/MULTIPLAYER_SETUP.md). Permanent account forms and friends remain simulated. See [the app README](iHunt/README.md).
 
 ## Overview
 
@@ -107,7 +107,7 @@ The project plans to use the following technologies:
 | TypeScript | Frontend and game logic |
 | Supabase Auth | Guest identities; permanent accounts planned |
 | Supabase PostgreSQL / Realtime | Shared rooms, membership, and lobby settings |
-| Supabase Storage (planned) | Storing uploaded photos |
+| Supabase Storage / Edge Functions | Private photos, content validation, signed access and scheduled cleanup |
 | Git / GitHub | Version control and team collaboration |
 | Visual Studio Code | Development environment |
 | Android Studio / Physical Devices | Application testing |
@@ -123,7 +123,7 @@ The system is organized into three primary components:
 
 **Application Logic:** TypeScript modules manage authentication flows, game rooms, prompts, timers, turn management, lives, and photo submissions.
 
-**Backend:** Supabase provides guest authentication, persistent rooms, and realtime lobby updates. Storage and trusted shared-game operations will be connected in later milestones.
+**Backend:** Supabase provides guest authentication, persistent rooms/matches, server-controlled game operations, realtime updates, private photo Storage, and a scheduled cleanup function. Deployment steps are required to activate these services in a project.
 
 This architecture emphasizes separation of concerns, modularity, and maintainability.
 
