@@ -50,43 +50,43 @@ const modes: {
   tag: string;
   steps: string[];
 }[] = [
-  {
-    id: "album",
-    title: "Album Hunt",
-    desc: "Search your camera roll.",
-    color: "#FFE1BD",
-    tag: "A CAMERA ROLL ADVENTURE",
-    steps: [
-      "Get the same prompt as your friends.",
-      "Find a matching photo in your library.",
-      "Submit, reveal, and defend your find.",
-    ],
-  },
-  {
-    id: "live",
-    title: "Live Hunt",
-    desc: "Get up. Find it. Snap it.",
-    color: "#DFEDCA",
-    tag: "READY, SET, SNAP",
-    steps: [
-      "A fresh prompt starts the countdown.",
-      "Find your subject and take a new photo.",
-      "Beat the clock to keep your lives.",
-    ],
-  },
-  {
-    id: "battle",
-    title: "Photo Battle",
-    desc: "Let the best photo win.",
-    color: "#FFF0B2",
-    tag: "A LITTLE FRIENDLY COMPETITION",
-    steps: [
-      "Choose or capture your best photo.",
-      "Vote anonymously for your favorite.",
-      "Collect votes. Climb to the top.",
-    ],
-  },
-];
+    {
+      id: "album",
+      title: "Album Hunt",
+      desc: "Search your camera roll.",
+      color: "#FFE1BD",
+      tag: "A CAMERA ROLL ADVENTURE",
+      steps: [
+        "Get the same prompt as your friends.",
+        "Find a matching photo in your library.",
+        "Submit, reveal, and defend your find.",
+      ],
+    },
+    {
+      id: "live",
+      title: "Live Hunt",
+      desc: "Get up. Find it. Snap it.",
+      color: "#DFEDCA",
+      tag: "READY, SET, SNAP",
+      steps: [
+        "A fresh prompt starts the countdown.",
+        "Find your subject and take a new photo.",
+        "Beat the clock to keep your lives.",
+      ],
+    },
+    {
+      id: "battle",
+      title: "Photo Battle",
+      desc: "Let the best photo win.",
+      color: "#FFF0B2",
+      tag: "A LITTLE FRIENDLY COMPETITION",
+      steps: [
+        "Choose or capture your best photo.",
+        "Vote anonymously for your favorite.",
+        "Collect votes. Climb to the top.",
+      ],
+    },
+  ];
 const go = (screen: string, params?: Record<string, string>) =>
   router.push({ pathname: "/[page]", params: { page: screen, ...params } });
 const enterHome = () =>
@@ -1001,6 +1001,9 @@ function GameScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploadStage, setUploadStage] = useState<
+    "preparing" | "uploading" | "validating" | "finalizing" | null
+  >(null);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState("");
   const [challenge, setChallenge] = useState<Player | null>(null);
@@ -1038,13 +1041,13 @@ function GameScreen() {
       }
       const result = camera
         ? await Picker.launchCameraAsync({
-            mediaTypes: ["images"],
-            quality: 0.8,
-          })
+          mediaTypes: ["images"],
+          quality: 0.8,
+        })
         : await Picker.launchImageLibraryAsync({
-            mediaTypes: ["images"],
-            quality: 0.8,
-          });
+          mediaTypes: ["images"],
+          quality: 0.8,
+        });
       if (!result.canceled) setSelected(result.assets[0].uri);
     } catch {
       setError(
@@ -1053,22 +1056,46 @@ function GameScreen() {
     }
   }
   async function submit() {
+    if (busy || !selected || !connected || seconds === 0) return;
+
     setBusy(true);
     setError("");
+
+    const pause = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
     try {
-      const uri = await demoService.upload(failUpload ? "fail" : selected);
-      if (Date.now() >= g.deadline)
+      setUploadStage("preparing");
+      await pause(450);
+
+      setUploadStage("uploading");
+      const uri = await demoService.upload(
+        failUpload ? "fail" : selected
+      );
+
+      setUploadStage("validating");
+      await pause(450);
+
+      setUploadStage("finalizing");
+      await pause(450);
+
+      if (Date.now() >= g.deadline) {
         setError("Time is up. This photo did not make it into the round.");
-      else {
+      } else {
         send({ type: "photo", id: "0", uri });
-        if (haptics && Platform.OS !== "web")
+
+        if (haptics && Platform.OS !== "web") {
           void Haptics.notificationAsync(
-            Haptics.NotificationFeedbackType.Success,
+            Haptics.NotificationFeedbackType.Success
           );
+        }
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(
+        e instanceof Error ? e.message : "Photo submission failed."
+      );
     } finally {
+      setUploadStage(null);
       setFailUpload(false);
       setBusy(false);
     }
@@ -1278,16 +1305,42 @@ function GameScreen() {
             <>
               {selected ? (
                 <>
-                  <Button
-                    title={busy ? "Submitting…" : "Submit photo"}
-                    icon="check"
-                    loading={busy}
-                    disabled={!connected}
-                    onPress={submit}
-                  />
+                  <>
+                    <Button
+                      title={
+                        uploadStage === "preparing"
+                          ? "Preparing photo..."
+                          : uploadStage === "uploading"
+                            ? "Uploading photo..."
+                            : uploadStage === "validating"
+                              ? "Validating photo..."
+                              : uploadStage === "finalizing"
+                                ? "Finalizing submission..."
+                                : "Submit photo"
+                      }
+                      icon="check"
+                      loading={busy}
+                      disabled={busy || !connected || seconds === 0}
+                      onPress={submit}
+                    />
+                    {uploadStage && (
+                      <Card>
+                        <Body center>
+                          {uploadStage === "preparing"
+                            ? "Preparing your photo..."
+                            : uploadStage === "uploading"
+                              ? "Simulating photo upload..."
+                              : uploadStage === "validating"
+                                ? "Simulating photo validation..."
+                                : "Finalizing your demo submission..."}
+                        </Body>
+                      </Card>
+                    )}
+                  </>
                   <Button
                     title={g.mode === "live" ? "Retake photo" : "Replace photo"}
                     secondary
+                    disabled={busy}
                     onPress={() => pick(g.mode === "live")}
                   />
                 </>
