@@ -85,6 +85,9 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const ticket = useRef<UploadTicket | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [uploadStage, setUploadStage] = useState<
+    "reserving" | "uploading" | "validating" | "finalizing" | null
+  >(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [mediaError, setMediaError] = useState("");
   const [mediaRetry, setMediaRetry] = useState(0);
@@ -191,15 +194,15 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       }
       const result = camera
         ? await Picker.launchCameraAsync({
-            mediaTypes: ["images"],
-            quality: 1,
-            exif: false,
-          })
+          mediaTypes: ["images"],
+          quality: 1,
+          exif: false,
+        })
         : await Picker.launchImageLibraryAsync({
-            mediaTypes: ["images"],
-            quality: 1,
-            exif: false,
-          });
+          mediaTypes: ["images"],
+          quality: 1,
+          exif: false,
+        });
       if (!result.canceled && result.assets[0]) {
         const prepared = await preparePhoto(result.assets[0]);
         ticket.current = null;
@@ -208,12 +211,30 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     });
   }
   async function submit() {
-    if (!photo) return;
-    await act(async () => {
-      if (!ticket.current) ticket.current = await reservePhoto(round.id);
-      apply(await submitPhoto(round.id, photo, ticket.current));
-      setPhoto(null);
-    });
+    if (!photo || busy || seconds === 0) return;
+
+    setUploadStage("reserving");
+
+    try {
+      await act(async () => {
+        if (!ticket.current) {
+          ticket.current = await reservePhoto(round.id);
+        }
+
+        const result = await submitPhoto(
+          round.id,
+          photo,
+          ticket.current,
+          setUploadStage,
+        );
+
+        apply(result);
+        setPhoto(null);
+        ticket.current = null;
+      });
+    } finally {
+      setUploadStage(null);
+    }
   }
   const request = async (name: string, args: Record<string, unknown>) => {
     apply(await partyRpc<Party>(name, args));
@@ -330,12 +351,35 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                     />
                   )}
                   {photo && (
-                    <Button
-                      title="Submit photo"
-                      loading={busy}
-                      disabled={seconds === 0}
-                      onPress={() => void submit()}
-                    />
+                    <>
+                      <Button
+                        title={
+                          uploadStage === "reserving"
+                            ? "Preparing upload..."
+                            : uploadStage === "uploading"
+                              ? "Uploading photo..."
+                              : uploadStage === "validating"
+                                ? "Validating photo..."
+                                : uploadStage === "finalizing"
+                                  ? "Finalizing submission..."
+                                  : "Submit photo"
+                        }
+                        loading={busy}
+                        disabled={busy || seconds === 0}
+                        onPress={() => void submit()}
+                      />
+                      {uploadStage && (
+                        <Body>
+                          {uploadStage === "reserving"
+                            ? "Preparing your photo submission..."
+                            : uploadStage === "uploading"
+                              ? "Uploading your photo to Supabase Storage..."
+                              : uploadStage === "validating"
+                                ? "Checking your uploaded photo..."
+                                : "Saving your submission to the game..."}
+                        </Body>
+                      )}
+                    </>
                   )}
                   <Body>
                     Your photo must finish uploading and validating before time
