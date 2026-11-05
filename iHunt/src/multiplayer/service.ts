@@ -67,46 +67,24 @@ export async function reservePhoto(roundId: string): Promise<UploadTicket> {
   return { ...ticket, request };
 }
 
-export type PhotoUploadStage =
-  | "uploading"
-  | "validating"
-  | "finalizing";
-
 export async function submitPhoto(
   roundId: string,
   photo: PreparedPhoto,
   ticket: UploadTicket,
-  onStage?: (stage: PhotoUploadStage) => void,
 ): Promise<Party> {
-  // Stage 1: Upload the photo to Supabase Storage
-  onStage?.("uploading");
-
   const uploaded = await partyClient()
     .storage.from("game-photos")
     .upload(ticket.object_path, decode(photo.base64), {
       contentType: "image/jpeg",
       upsert: false,
     });
-
   // A network retry may find the immutable upload already present.
   if (
     uploaded.error &&
     !/already exists|duplicate/i.test(uploaded.error.message)
-  ) {
+  )
     throw uploaded.error;
-  }
-
-  // Stage 2: Validate the uploaded photo
-  onStage?.("validating");
-
-  await mediaCall({
-    action: "validate",
-    upload_id: ticket.id,
-  });
-
-  // Stage 3: Finalize the submission
-  onStage?.("finalizing");
-
+  await mediaCall({ action: "validate", upload_id: ticket.id });
   return partyRpc<Party>("game_submit", {
     p_round_id: roundId,
     p_upload_id: ticket.id,
