@@ -1,5 +1,6 @@
 import type { Mode } from "../game/engine";
 import { supabase } from "../lib/supabase";
+import type { MatchSnapshot } from "../multiplayer/types";
 
 export type PartyMember = {
   user_id: string;
@@ -12,7 +13,9 @@ export type Party = {
   code: string;
   host_id: string;
   mode: Mode;
-  status: "lobby" | "closed";
+  status: "lobby" | "playing" | "finished" | "closed";
+  match?: MatchSnapshot | null;
+  received_at?: number;
   timer: number;
   lives: number;
   rounds: number;
@@ -36,9 +39,11 @@ export function partyError(error: unknown): string {
       ? String(error.message)
       : "Could not reach the room. Please retry.";
   if (
-    /PGRST202|party_.*schema cache|Could not find the function/i.test(detail)
+    /PGRST202|(?:party_|game_).*schema cache|Could not find the function/i.test(
+      detail,
+    )
   ) {
-    return "The room database has not been set up yet. Apply the party lobby migration in Supabase, then retry.";
+    return "The database setup is incomplete. Apply the required Supabase migration, then retry.";
   }
   if (/anonymous.*disabled/i.test(detail)) {
     return "Enable anonymous sign-ins in Supabase Authentication, then retry.";

@@ -7,3 +7,10 @@ enable_anonymous_sign_ins = true
 
 [db.migrations]
 enabled = true
+
+[functions.game-media]
+verify_jwt = false # Handler verifies user JWTs and the separate server-only cleanup token.
+
+[functions.rapid-api]
+verify_jwt = false
+entrypoint = "./functions/game-media/index.ts"

@@ -1,0 +1,584 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Image, Modal, Platform, ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Redirect, router } from "expo-router";
+import * as Picker from "expo-image-picker";
+import {
+  Body,
+  Button,
+  Card,
+  Label,
+  Title,
+  Wordmark,
+  s,
+} from "../ui/components";
+import { C, F } from "../ui/theme";
+import { useParty } from "../party/context";
+import { partyError, partyRpc, type Party } from "../party/service";
+import { modeNames } from "../party/components";
+import {
+  mediaCall,
+  preparePhoto,
+  reservePhoto,
+  submitPhoto,
+  type PreparedPhoto,
+  type UploadTicket,
+} from "./service";
+import type { MatchSnapshot } from "./types";
+
+const home = () =>
+  router.replace({ pathname: "/[page]", params: { page: "home" } });
+const lobby = () =>
+  router.replace({ pathname: "/[page]", params: { page: "party" } });
+
+export default function MultiplayerScreen() {
+  const { party, error, connection, retry } = useParty();
+  if (party?.status === "lobby" && !party.match) {
+    return (
+      <Redirect href={{ pathname: "/[page]", params: { page: "party" } }} />
+    );
+  }
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.cream }}>
+      <View style={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 8 }}>
+        <Wordmark />
+      </View>
+      <ScrollView
+        contentContainerStyle={{ padding: 24, paddingTop: 8, gap: 18 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {party?.match ? (
+          <MatchRound
+            key={party.match.round.id}
+            match={party.match}
+            party={party}
+          />
+        ) : (
+          <>
+            <Title>
+              {connection === "connecting"
+                ? "Restoring your game…"
+                : "Your party"}
+            </Title>
+            <Body>
+              {error || "Create or return to a party room to start a match."}
+            </Body>
+            <Button title="Return to party" onPress={lobby} />
+            <Button
+              title="Retry connection"
+              secondary
+              onPress={() => void retry()}
+            />
+            <Button title="Back to home" secondary onPress={home} />
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
+  const { userId, apply, refresh, leave, connection } = useParty();
+  const round = match.round;
+  const [now, setNow] = useState(Date.now);
+  const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
+  const ticket = useRef<UploadTicket | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [mediaError, setMediaError] = useState("");
+  const [mediaRetry, setMediaRetry] = useState(0);
+  const [confirmation, setConfirmation] = useState<{
+    title: string;
+    text: string;
+    action: () => Promise<unknown>;
+  } | null>(null);
+  const advancing = useRef({ pending: false, next: 0 });
+  const offset = Date.parse(match.server_now) - (party.received_at ?? now);
+  const seconds = Math.max(
+    0,
+    Math.ceil((Date.parse(round.deadline) - now - offset) / 1000),
+  );
+  const me = match.players.find((player) => player.user_id === userId);
+  const eligible =
+    !!me && !me.forfeited && (match.mode === "battle" || me.lives > 0);
+  const finished = match.status !== "active";
+  const mediaExpired =
+    !!match.media_expires_at &&
+    now + offset >= Date.parse(match.media_expires_at);
+  const host = party.host_id === userId;
+  const entryKey = round.entries.map((entry) => entry.id).join(",");
+
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (
+      finished ||
+      seconds > 0 ||
+      advancing.current.pending ||
+      now < advancing.current.next
+    )
+      return;
+    advancing.current.pending = true;
+    advancing.current.next = now + 1500;
+    void partyRpc<Party>("game_advance", {
+      p_room_id: party.id,
+      p_match_id: match.id,
+      p_round_id: round.id,
+    })
+      .then((snapshot) => {
+        apply(snapshot);
+        setError("");
+      })
+      .catch((e) => {
+        setError(partyError(e));
+        advancing.current.next = Date.now() + 5000;
+      })
+      .finally(() => {
+        advancing.current.pending = false;
+      });
+  }, [now, seconds, finished, party.id, match.id, round.id, apply]);
+
+  useEffect(() => {
+    if (!entryKey || mediaExpired) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const data = await mediaCall<{ photos: Record<string, string> }>({
+          action: "urls",
+          entry_ids: entryKey.split(","),
+        });
+        if (!cancelled) {
+          setUrls(data.photos);
+          setMediaError("");
+        }
+      } catch (e) {
+        if (!cancelled) setMediaError(partyError(e));
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 45000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [entryKey, round.phase, mediaExpired, mediaRetry]);
+
+  async function act(operation: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await operation();
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function choose(camera: boolean) {
+    await act(async () => {
+      if (Platform.OS !== "web") {
+        const permission = camera
+          ? await Picker.requestCameraPermissionsAsync()
+          : await Picker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted)
+          throw new Error(
+            `Allow ${camera ? "camera" : "photo library"} access in your device settings.`,
+          );
+      }
+      const result = camera
+        ? await Picker.launchCameraAsync({
+            mediaTypes: ["images"],
+            quality: 1,
+            exif: false,
+          })
+        : await Picker.launchImageLibraryAsync({
+            mediaTypes: ["images"],
+            quality: 1,
+            exif: false,
+          });
+      if (!result.canceled && result.assets[0]) {
+        const prepared = await preparePhoto(result.assets[0]);
+        ticket.current = null;
+        setPhoto(prepared);
+      }
+    });
+  }
+  async function submit() {
+    if (!photo) return;
+    await act(async () => {
+      if (!ticket.current) ticket.current = await reservePhoto(round.id);
+      apply(await submitPhoto(round.id, photo, ticket.current));
+      setPhoto(null);
+    });
+  }
+  const request = async (name: string, args: Record<string, unknown>) => {
+    apply(await partyRpc<Party>(name, args));
+  };
+
+  return (
+    <>
+      <View style={s.spread}>
+        <Label>{modeNames[match.mode]}</Label>
+        <Body>
+          Round {match.round_number}
+          {match.mode === "battle" ? `/${match.max_rounds}` : ""}
+        </Body>
+      </View>
+      {!finished && (
+        <Card style={{ backgroundColor: C.green }}>
+          <Text style={{ color: C.cream, fontFamily: F.bold }}>
+            {round.phase === "countdown"
+              ? "GET READY"
+              : round.phase.toUpperCase()}
+          </Text>
+          <Text
+            accessibilityLabel="Seconds remaining"
+            style={{ color: C.cream, fontFamily: F.title, fontSize: 44 }}
+          >
+            {seconds}
+          </Text>
+          <Text style={{ color: C.cream, fontFamily: F.title, fontSize: 23 }}>
+            {round.prompt}
+          </Text>
+        </Card>
+      )}
+      {connection !== "live" && (
+        <Body>
+          Reconnecting to live updates. The server keeps your deadline.
+        </Body>
+      )}
+      {finished ? (
+        <>
+          <Title>
+            {match.outcome === "draw"
+              ? "It's a draw!"
+              : match.outcome === "abandoned"
+                ? "Match abandoned"
+                : match.outcome === "shared"
+                  ? "Shared victory!"
+                  : "We have a winner!"}
+          </Title>
+          <Body>
+            {match.winners
+              .map(
+                (id) =>
+                  match.players.find((player) => player.user_id === id)
+                    ?.display_name || "Explorer",
+              )
+              .join(" & ") || "No winner this time."}
+          </Body>
+        </>
+      ) : (
+        <>
+          {round.phase === "countdown" && (
+            <Body>
+              Everyone gets the same prompt. Photo submission opens when the
+              countdown ends.
+            </Body>
+          )}
+          {round.phase === "submission" && (
+            <>
+              <Title small>
+                {me?.submitted
+                  ? "You're locked in."
+                  : eligible
+                    ? "Find it. Snap it."
+                    : "You're spectating."}
+              </Title>
+              <Body>
+                {
+                  match.players.filter(
+                    (player) => player.submitted && !player.forfeited,
+                  ).length
+                }{" "}
+                photos submitted.
+              </Body>
+              {eligible && !me?.submitted && (
+                <>
+                  {photo && (
+                    <>
+                      <Image
+                        source={{ uri: photo.uri }}
+                        style={{ width: "100%", height: 230, borderRadius: 18 }}
+                        resizeMode="contain"
+                      />
+                      <Body>
+                        Prepared photo · {Math.ceil(photo.bytes / 1024)} KB
+                      </Body>
+                    </>
+                  )}
+                  {match.mode !== "live" && (
+                    <Button
+                      title={
+                        photo ? "Choose a different photo" : "Choose photo"
+                      }
+                      secondary={!!photo}
+                      disabled={busy || seconds === 0}
+                      onPress={() => void choose(false)}
+                    />
+                  )}
+                  {match.mode !== "album" && (
+                    <Button
+                      title={photo ? "Retake photo" : "Take photo"}
+                      secondary={!!photo}
+                      disabled={busy || seconds === 0}
+                      onPress={() => void choose(true)}
+                    />
+                  )}
+                  {photo && (
+                    <Button
+                      title="Submit photo"
+                      loading={busy}
+                      disabled={seconds === 0}
+                      onPress={() => void submit()}
+                    />
+                  )}
+                  <Body>
+                    Your photo must finish uploading and validating before time
+                    runs out. A submitted photo cannot be replaced.
+                  </Body>
+                  {match.mode === "live" && Platform.OS === "web" && (
+                    <Body>
+                      Live Hunt requests camera capture. Browser capture
+                      controls vary; fresh capture is not independently
+                      verified.
+                    </Body>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {round.phase === "review" && (
+            <>
+              <Title small>Reveal & challenge</Title>
+              <Body>
+                Unchallenged photos are accepted. For now, every valid challenge
+                succeeds and costs the photo’s owner one life at the end of this
+                round.
+              </Body>
+            </>
+          )}
+          {round.phase === "voting" && (
+            <>
+              <Title small>Vote for your favorite</Title>
+              <Body>
+                {round.my_vote
+                  ? "Your vote is locked in."
+                  : "One vote. No self-votes. Authors are revealed with the results."}
+              </Body>
+            </>
+          )}
+          {round.phase === "summary" && <Title small>Round results</Title>}
+        </>
+      )}
+      {round.entries.length > 0 && (
+        <>
+          {mediaExpired ? (
+            <Body>
+              These temporary photos have expired. Scores and results are kept.
+            </Body>
+          ) : (
+            round.entries.map((entry, index) => (
+              <Card key={entry.id}>
+                <Label>
+                  {entry.author_name || `Entry ${index + 1}`}
+                  {entry.is_mine ? " · YOUR PHOTO" : ""}
+                </Label>
+                {urls[entry.id] ? (
+                  <Image
+                    source={{ uri: urls[entry.id] }}
+                    style={{ width: "100%", height: 240, borderRadius: 14 }}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <Body>Photo unavailable or loading…</Body>
+                )}
+                {entry.rejected && (
+                  <Body>Rejected — loses 1 life this round.</Body>
+                )}
+                {!finished &&
+                  round.phase === "review" &&
+                  eligible &&
+                  !entry.is_mine &&
+                  !entry.rejected && (
+                    <Button
+                      title="Challenge photo"
+                      secondary
+                      disabled={busy || seconds === 0}
+                      onPress={() =>
+                        setConfirmation({
+                          title: "Confirm challenge",
+                          text: "This challenge will automatically reject the photo and cost its owner one life. It cannot be undone.",
+                          action: () =>
+                            request("game_challenge", {
+                              p_round_id: round.id,
+                              p_entry_id: entry.id,
+                            }),
+                        })
+                      }
+                    />
+                  )}
+                {!finished && round.phase === "voting" && eligible && (
+                  <Button
+                    title={
+                      round.my_vote === entry.id
+                        ? "Voted"
+                        : entry.is_mine
+                          ? "Your photo — no self-vote"
+                          : "Vote for photo"
+                    }
+                    secondary
+                    disabled={
+                      busy || !!round.my_vote || entry.is_mine || seconds === 0
+                    }
+                    onPress={() =>
+                      setConfirmation({
+                        title: "Confirm vote",
+                        text: "Your vote cannot be changed.",
+                        action: () =>
+                          request("game_vote", {
+                            p_round_id: round.id,
+                            p_entry_id: entry.id,
+                          }),
+                      })
+                    }
+                  />
+                )}
+              </Card>
+            ))
+          )}
+          {!!mediaError && (
+            <>
+              <Body>{mediaError}</Body>
+              <Button
+                title="Reload photos"
+                secondary
+                onPress={() => setMediaRetry((value) => value + 1)}
+              />
+            </>
+          )}
+        </>
+      )}
+      {round.results && (
+        <Card>
+          <Label>THIS ROUND</Label>
+          {round.results.map((result) => (
+            <Body key={result.user_id}>
+              {result.display_name}: {result.status}
+              {result.life_lost ? " · −1 life" : ""}
+              {result.points_added ? ` · +${result.points_added} points` : ""}
+            </Body>
+          ))}
+        </Card>
+      )}
+      <Card>
+        <Label>{match.mode === "battle" ? "SCOREBOARD" : "LIVES"}</Label>
+        {match.players.map((player) => (
+          <View key={player.user_id} style={s.spread}>
+            <Text style={{ flex: 1, color: C.green, fontFamily: F.bold }}>
+              {player.display_name}
+              {player.user_id === userId ? " (You)" : ""}
+            </Text>
+            <Body>
+              {player.forfeited
+                ? "Left"
+                : match.mode === "battle"
+                  ? `${player.score} points`
+                  : `${player.lives} lives`}
+            </Body>
+          </View>
+        ))}
+      </Card>
+      {!!error && (
+        <>
+          <Body>{error}</Body>
+          <Button
+            title="Refresh game"
+            secondary
+            disabled={busy}
+            onPress={() => void act(refresh)}
+          />
+        </>
+      )}
+      {finished && (
+        <>
+          <Body>
+            Game photos expire 15 minutes after completion. Automatic cleanup
+            removes due files on its next scheduled run.
+          </Body>
+          {host ? (
+            <Button
+              title="Return to lobby for rematch"
+              loading={busy}
+              onPress={() =>
+                void act(async () => {
+                  await request("game_rematch", {
+                    p_room_id: party.id,
+                    p_match_id: match.id,
+                  });
+                  lobby();
+                })
+              }
+            />
+          ) : (
+            <Body>Waiting for the host to return the party to the lobby.</Body>
+          )}
+        </>
+      )}
+      <Button
+        title={finished ? "Leave room" : "Leave match"}
+        secondary
+        disabled={busy}
+        onPress={() =>
+          setConfirmation({
+            title: finished ? "Confirm leave" : "Confirm forfeit",
+            text: finished
+              ? "Leave this party room?"
+              : "Leaving forfeits this match. Closing or refreshing the browser does not forfeit.",
+            action: async () => {
+              await leave();
+              home();
+            },
+          })
+        }
+      />
+      <Modal
+        visible={!!confirmation}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmation(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "#123D2ACC",
+            justifyContent: "center",
+            padding: 24,
+          }}
+        >
+          <Card>
+            <Title small>{confirmation?.title}</Title>
+            <Body>{confirmation?.text}</Body>
+            <Button
+              title={confirmation?.title || "Confirm"}
+              onPress={() => {
+                const action = confirmation?.action;
+                setConfirmation(null);
+                if (action) void act(action);
+              }}
+            />
+            <Button
+              title="Cancel"
+              secondary
+              onPress={() => setConfirmation(null)}
+            />
+          </Card>
+        </View>
+      </Modal>
+    </>
+  );
+}

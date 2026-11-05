@@ -1,6 +1,8 @@
 # iHunt design and app flow
 
-This document describes the mobile frontend, playable solo demo, and Supabase party-lobby integration. See [the setup guide](../supabase/README.md) to apply the database migration and connect a Supabase project.
+This document describes the mobile frontend, playable solo demo, and Supabase multiplayer integration. See [the lobby setup guide](../supabase/README.md) and [multiplayer deployment guide](../supabase/MULTIPLAYER_SETUP.md) to apply the migrations, deploy the photo function, and schedule cleanup.
+
+The design and implementation breakdown is in [MULTIPLAYER_PLAN.md](MULTIPLAYER_PLAN.md). Shared rounds, server-enforced deadlines, private photos, automatic-success challenges, Battle voting, results and rematches now have code in the repository. They require the deployment steps above; camera capture must also be tested on physical devices.
 
 ## The idea
 
@@ -14,7 +16,7 @@ iHunt is a social photo scavenger hunt. Friends respond to the same prompt by fi
 - **Show the state of play.** Display the prompt, countdown, players, lives or points, and progress through the round so players know what is happening.
 - **Make social play visible.** The main page includes an invitation with a player count and group status. Friends and profile controls are available in the top bar.
 - **Provide feedback and recovery.** Loading states, validation messages, permission guidance, and retry options help players understand what happened and continue.
-- **Keep the demo honest.** Clearly identify simulated actions and sample content where they appear; the current frontend does not yet provide real multiplayer or accounts.
+
 
 ## Visual identity
 
@@ -50,7 +52,7 @@ Each mode has an introduction screen with its instructions and options to create
 
 Guest identities are created or restored through Supabase anonymous authentication. A player selects a mode, enters a display name, and creates a real room with a unique six-character code. Another player enters that code to join. Both clients see the same member list, names, readiness, and host-controlled settings. Rooms support eight players, one current room per guest, refresh recovery, and host transfer to the next member when the host explicitly leaves. Rooms expire after 24 hours. Closing a tab keeps the guest's place; clearing browser storage loses that guest identity.
 
-Database permissions restrict reads to room members. Validated database functions handle mutations, capacity and host permissions. Supabase Realtime publishes room revisions; clients fetch the authorized snapshot when it changes, with periodic recovery reads. Live lobbies do not start shared rounds yet.
+Database permissions restrict reads to room members. Validated database functions handle mutations, capacity and host permissions. Supabase Realtime publishes room revisions; clients fetch the authorized snapshot when it changes, with periodic recovery reads. Everyone must be ready before the host starts; settings changes clear non-host readiness. Live matches use a three-second countdown and one shared prompt/deadline.
 
 ### Solo demo lobby
 
@@ -60,14 +62,14 @@ Database permissions restrict reads to room members. Validated database function
 
 1. Everyone receives the same prompt and a countdown begins.
 2. Players choose or capture a photo as allowed by the mode, preview it, and submit before the deadline. A sample photo is available in the demo.
-3. In Album Hunt and Live Hunt, photos are revealed and can be challenged. A missed submission or a rejected challenge costs a life. Review outcomes are simulated.
+3. In live Album Hunt and Live Hunt, photos are revealed for a twenty-second challenge window. Every valid opponent challenge automatically succeeds for now, rejects the photo, and costs its owner one life at settlement. Missing submissions also cost one life. Repeated challenges cannot multiply the penalty. The solo demo retains its simulated reviews.
 4. In Photo Battle, players vote on anonymous entries. Players cannot vote for their own photo, and each player gets one vote.
 5. The app shows a round summary, continues to the next round, and eventually displays final results. Players can start a rematch in the same demo room.
 
 ## Current limitations
 
-The party lobby is connected to Supabase once its migration and app environment are configured. Shared rounds, photo storage, and permanent accounts are not implemented. The solo game's other players, invitations, votes, uploads, and photo reviews remain simulated. Solo game state is held in memory and is not restored after refresh. Camera and photo-library access use device permissions, and sample photos need a network connection.
+Live multiplayer requires the game migration, private bucket, game-media Edge Function and app environment. Photos are compressed JPEGs (at most 1 MB), privately validated, and hidden from opponents until reveal. Refresh restores the shared match and deadline. Battle author identities are hidden from opponent media responses until summary. Permanent accounts, friends and automatic photo judging remain unimplemented. The solo demo remains simulated and its in-memory game does not survive refresh. Camera/library behavior must be checked on physical devices.
 
-Real accounts, persistent profiles and friends, live rooms and invitations, photo storage, synchronized game state, and server-controlled deadlines and results still need backend integration. Push notifications and game sounds are not connected.
+The cleanup worker removes finished-match photos after their fifteen-minute grace period on its next scheduled run, orphaned uploads after one hour, and abandoned-match media after abandonment/retention. Scheduling requires the cleanup migration. Failures are retried, and outages or project pauses can delay deletion. Scores and match records remain. Real accounts, persistent profiles/friends, push notifications, and sounds are not connected. Fresh camera capture cannot be proven against a modified client.
 
 For setup instructions and demo codes, see [README.md](README.md).

@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Redirect } from "expo-router";
+import * as Crypto from "expo-crypto";
 import { Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -13,7 +15,7 @@ import {
 } from "../ui/components";
 import { C, F } from "../ui/theme";
 import { useParty } from "./context";
-import { partyError } from "./service";
+import { partyError, partyRpc, type Party } from "./service";
 
 export const modeNames = {
   album: "Album Hunt",
@@ -44,11 +46,13 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
     settings,
     leave,
     retry,
+    apply,
   } = useParty();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
+  const startRequest = useRef<string | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15000);
@@ -85,6 +89,12 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
       </>
     );
 
+  if (
+    party.match &&
+    (party.status === "playing" || party.status === "finished")
+  ) {
+    return <Redirect href="/match" />;
+  }
   const host = party.host_id === userId;
   const me = party.members.find((m) => m.user_id === userId);
   const expired =
@@ -219,8 +229,35 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
       <Body>
         {expired
           ? "This room has expired. Leave it to create a new one."
-          : "Your lobby is multiplayer. Shared game rounds and photo uploads are the next stage; you can play the solo demo from the mode screen."}
+          : party.members.length < 2
+            ? "Invite at least one friend to start."
+            : "Everyone must be ready before the host starts."}
       </Body>
+      {host && (
+        <Button
+          title="Start the hunt"
+          loading={busy}
+          disabled={
+            expired ||
+            party.members.length < 2 ||
+            party.members.some((member) => !member.ready)
+          }
+          onPress={() =>
+            void act(async () => {
+              if (!startRequest.current)
+                startRequest.current = Crypto.randomUUID();
+              apply(
+                await partyRpc<Party>("game_start", {
+                  p_room_id: party.id,
+                  p_revision: party.revision,
+                  p_request_id: startRequest.current,
+                }),
+              );
+            })
+          }
+        />
+      )}
+      {!host && <Body>Waiting for the host to start the match.</Body>}
       {!!(actionError || error) && <Body>{actionError || error}</Body>}
       {!!error && (
         <Button
