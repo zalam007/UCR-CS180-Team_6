@@ -13,7 +13,7 @@ import {
   s,
 } from "./ui/components";
 import { C, F } from "./ui/theme";
-import { useParty } from "../party/context";
+import { useParty } from "../application/party/context";
 import { partyError, partyRpc, type Party } from "../party/service";
 import { modeNames } from "./party-components";
 import {

@@ -19,10 +19,10 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as Picker from "expo-image-picker";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useGame } from "../game/context";
+import { useGame } from "../application/game/context";
 import { photos, prompts, type Mode, type Player } from "../game/engine";
 import { demoService } from "../game/services";
-import { useParty } from "../party/context";
+import { useParty } from "../application/party/context";
 import { PartyLobby, PartyName } from "./party-components";
 import { partyError } from "../party/service";
 import {

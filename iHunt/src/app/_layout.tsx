@@ -6,8 +6,8 @@ import {
   PlusJakartaSans_700Bold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { ActivityIndicator, View } from "react-native";
-import { GameProvider } from "../game/context";
-import { PartyProvider } from "../party/context";
+import { GameProvider } from "../application/game/context";
+import { PartyProvider } from "../application/party/context";
 export default function Layout() {
   const [loaded, error] = useFonts({
     Fredoka_600SemiBold,
