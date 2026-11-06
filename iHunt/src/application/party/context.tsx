@@ -9,8 +9,8 @@ import React, {
 import { AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Mode } from "../../domain/game/engine";
-import { supabase } from "../../lib/supabase";
-import { ensureGuest, partyError, partyRpc, type Party } from "../../party/service";
+import { supabase } from "../../infrastructure/supabase/client";
+import { ensureGuest, partyError, partyRpc, type Party } from "../../infrastructure/party/service";
 
 type PartyContext = {
   party: Party | null;

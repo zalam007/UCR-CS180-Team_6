@@ -21,10 +21,10 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useGame } from "../application/game/context";
 import { photos, prompts, type Mode, type Player } from "../domain/game/engine";
-import { demoService } from "../game/services";
+import { demoService } from "../infrastructure/game/services";
 import { useParty } from "../application/party/context";
 import { PartyLobby, PartyName } from "./party-components";
-import { partyError } from "../party/service";
+import { partyError } from "../infrastructure/party/service";
 import {
   Art,
   Avatar,
