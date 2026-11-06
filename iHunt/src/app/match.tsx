@@ -1,1 +1,1 @@
-export { default } from "../multiplayer/screen";
+export { default } from "../presentation/multiplayer-screen";

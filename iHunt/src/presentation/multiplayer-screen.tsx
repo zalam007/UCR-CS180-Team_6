@@ -11,11 +11,11 @@ import {
   Title,
   Wordmark,
   s,
-} from "../presentation/ui/components";
-import { C, F } from "../presentation/ui/theme";
+} from "./ui/components";
+import { C, F } from "./ui/theme";
 import { useParty } from "../party/context";
 import { partyError, partyRpc, type Party } from "../party/service";
-import { modeNames } from "../party/components";
+import { modeNames } from "./party-components";
 import {
   mediaCall,
   preparePhoto,
@@ -23,8 +23,8 @@ import {
   submitPhoto,
   type PreparedPhoto,
   type UploadTicket,
-} from "./service";
-import type { MatchSnapshot } from "./types";
+} from "../multiplayer/service";
+import type { MatchSnapshot } from "../multiplayer/types";
 
 const home = () =>
   router.replace({ pathname: "/[page]", params: { page: "home" } });

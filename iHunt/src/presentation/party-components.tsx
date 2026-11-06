@@ -12,10 +12,10 @@ import {
   Label,
   Title,
   s,
-} from "../presentation/ui/components";
-import { C, F } from "../presentation/ui/theme";
-import { useParty } from "./context";
-import { partyError, partyRpc, type Party } from "./service";
+} from "./ui/components";
+import { C, F } from "./ui/theme";
+import { useParty } from "../party/context";
+import { partyError, partyRpc, type Party } from "../party/service";
 
 export const modeNames = {
   album: "Album Hunt",

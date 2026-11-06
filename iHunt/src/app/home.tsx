@@ -1,1 +1,1 @@
-export { Home as default } from "../screens";
+export { Home as default } from "../presentation/screens";

@@ -19,12 +19,12 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as Picker from "expo-image-picker";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useGame } from "./game/context";
-import { photos, prompts, type Mode, type Player } from "./game/engine";
-import { demoService } from "./game/services";
-import { useParty } from "./party/context";
-import { PartyLobby, PartyName } from "./party/components";
-import { partyError } from "./party/service";
+import { useGame } from "../game/context";
+import { photos, prompts, type Mode, type Player } from "../game/engine";
+import { demoService } from "../game/services";
+import { useParty } from "../party/context";
+import { PartyLobby, PartyName } from "./party-components";
+import { partyError } from "../party/service";
 import {
   Art,
   Avatar,
@@ -40,8 +40,8 @@ import {
   Title,
   Wordmark,
   s,
-} from "./presentation/ui/components";
-import { C, F } from "./presentation/ui/theme";
+} from "./ui/components";
+import { C, F } from "./ui/theme";
 const modes: {
   id: Mode;
   title: string;
@@ -99,7 +99,7 @@ export function Welcome() {
   return (
     <SafeAreaView style={st.fixedScreen}>
       <Image
-        source={require("../assets/background.png")}
+        source={require("../../assets/background.png")}
         style={st.screenBackground}
         resizeMode="stretch"
         accessible={false}
@@ -180,7 +180,7 @@ function Shell({
     >
       {home && (
         <Image
-          source={require("../assets/background.png")}
+          source={require("../../assets/background.png")}
           style={st.screenBackground}
           resizeMode="stretch"
           accessible={false}
