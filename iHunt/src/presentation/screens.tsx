@@ -20,7 +20,7 @@ import * as Picker from "expo-image-picker";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useGame } from "../application/game/context";
-import { photos, prompts, type Mode, type Player } from "../game/engine";
+import { photos, prompts, type Mode, type Player } from "../domain/game/engine";
 import { demoService } from "../game/services";
 import { useParty } from "../application/party/context";
 import { PartyLobby, PartyName } from "./party-components";

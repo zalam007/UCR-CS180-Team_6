@@ -24,7 +24,7 @@ import {
   type PreparedPhoto,
   type UploadTicket,
 } from "../multiplayer/service";
-import type { MatchSnapshot } from "../multiplayer/types";
+import type { MatchSnapshot } from "../domain/multiplayer/types";
 
 const home = () =>
   router.replace({ pathname: "/[page]", params: { page: "home" } });

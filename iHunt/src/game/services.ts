@@ -1,4 +1,4 @@
-import { photos, type Player } from "./engine";
+import { photos, type Player } from "../domain/game/engine";
 export interface HuntService {
   upload(uri: string): Promise<string>;
   review(player: Player): Promise<"accepted" | "rejected" | "unavailable">;
