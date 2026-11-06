@@ -11,8 +11,8 @@ import {
   Title,
   Wordmark,
   s,
-} from "../ui/components";
-import { C, F } from "../ui/theme";
+} from "../presentation/ui/components";
+import { C, F } from "../presentation/ui/theme";
 import { useParty } from "../party/context";
 import { partyError, partyRpc, type Party } from "../party/service";
 import { modeNames } from "../party/components";

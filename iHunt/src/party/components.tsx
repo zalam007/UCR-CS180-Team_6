@@ -12,8 +12,8 @@ import {
   Label,
   Title,
   s,
-} from "../ui/components";
-import { C, F } from "../ui/theme";
+} from "../presentation/ui/components";
+import { C, F } from "../presentation/ui/theme";
 import { useParty } from "./context";
 import { partyError, partyRpc, type Party } from "./service";
 

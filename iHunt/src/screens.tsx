@@ -40,8 +40,8 @@ import {
   Title,
   Wordmark,
   s,
-} from "./ui/components";
-import { C, F } from "./ui/theme";
+} from "./presentation/ui/components";
+import { C, F } from "./presentation/ui/theme";
 const modes: {
   id: Mode;
   title: string;
