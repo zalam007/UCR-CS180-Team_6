@@ -10,7 +10,6 @@ export type Player = {
   departed?: boolean;
   photo?: string;
   review?: "checking" | "accepted" | "rejected" | "unavailable";
-  voted?: boolean;
 };
 export type Game = {
   mode: Mode;
@@ -25,14 +24,25 @@ export type Game = {
   host: string;
   applied: boolean;
   votes: Record<string, string>;
+  // Accept/reject judgments: photo owner id -> reviewer id -> accepted?
+  judgments: Record<string, Record<string, boolean>>;
 };
 export const prompts = [
   "Find something orange.",
-  "Find a flower.",
   "Find something round.",
-  "Find a tree.",
-  "Find an interesting building.",
   "Find something that makes you smile.",
+  "Find something red.",
+  "Find a flower.",
+  "Find a tree.",
+  "Find a mountain.",
+  "Find a building.",
+  "Find a street sign.",
+  "Find a book.",
+  "Find a dog.",
+  "Find a table.",
+  "Find a car.",
+  "Find an instrument.",
+  "Find a fruit.",
 ];
 export const photos = [
   "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?w=700&q=85",
@@ -53,6 +63,7 @@ export function createGame(mode: Mode, name = "Zami", guest = false): Game {
     host: guest ? "1" : "0",
     applied: false,
     votes: {},
+    judgments: {},
     players: ["You", "Stephen", "Edward", "Joshua"].map((n, i) => ({
       id: String(i),
       name: i ? n : name,
@@ -75,8 +86,21 @@ export type Action =
     }
   | { type: "photo"; id: string; uri: string }
   | { type: "review"; id: string; result: NonNullable<Player["review"]> }
+  | { type: "judge"; reviewer: string; target: string; accept: boolean }
   | { type: "vote"; voter: string; target: string }
   | { type: "settings"; timer: number; lives: number; rounds: number };
+
+// A photo is rejected only when more reviewers reject than accept.
+// Ties and no judgments mean accepted. If nobody judged, fall back to the
+// scripted review used by the solo demo's simulated players.
+export function isRejected(g: Game, p: Player): boolean {
+  const votes = Object.entries(g.judgments[p.id] ?? {})
+    .filter(([reviewer]) => !g.players.find((q) => q.id === reviewer)?.departed)
+    .map(([, accept]) => accept);
+  if (votes.length === 0) return p.review === "rejected";
+  return votes.filter((v) => !v).length > votes.filter((v) => v).length;
+}
+
 export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
   if (a.type === "leave-lobby" && g.phase === "lobby") {
     const players = g.players.filter((p) => p.id !== "0");
@@ -127,6 +151,24 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
           : p,
       ),
     };
+  // Accept/reject: each opponent still playing judges each photo once.
+  if (
+    a.type === "judge" &&
+    g.phase === "reveal" &&
+    g.mode !== "battle" &&
+    now < g.deadline &&
+    a.reviewer !== a.target &&
+    g.players.some((p) => p.id === a.reviewer && !p.departed && p.lives > 0) &&
+    g.players.some((p) => p.id === a.target && p.photo && !p.departed) &&
+    g.judgments[a.target]?.[a.reviewer] === undefined
+  )
+    return {
+      ...g,
+      judgments: {
+        ...g.judgments,
+        [a.target]: { ...g.judgments[a.target], [a.reviewer]: a.accept },
+      },
+    };
   if (
     a.type === "vote" &&
     g.phase === "voting" &&
@@ -144,17 +186,18 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
     !g.applied &&
     !g.players.some((p) => p.review === "checking")
   ) {
+    const departed = new Set(g.players.filter((p) => p.departed).map((p) => p.id));
+    // Ignore votes from or for players who forfeited.
+    const validVotes = Object.entries(g.votes).filter(
+      ([voter, target]) => !departed.has(voter) && !departed.has(target),
+    );
     const players = g.players.map((p) => ({
       ...p,
       lives:
         g.mode === "battle"
           ? p.lives
-          : Math.max(
-              0,
-              p.lives - (!p.photo || p.review === "rejected" ? 1 : 0),
-            ),
-      score:
-        p.score + Object.values(g.votes).filter((id) => id === p.id).length,
+          : Math.max(0, p.lives - (!p.photo || isRejected(g, p) ? 1 : 0)),
+      score: p.score + validVotes.filter(([, target]) => target === p.id).length,
     }));
     return {
       ...g,
@@ -177,6 +220,7 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
       phase: "submission",
       applied: false,
       votes: {},
+      judgments: {},
       deadline: now + g.timer * 1000,
       players: g.players.map((p) => ({
         ...p,
@@ -185,30 +229,45 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
       })),
     };
   }
-  if (a.type === "rematch")
+  if (a.type === "rematch" && g.phase === "over")
     return {
       ...g,
       phase: "lobby",
       round: 1,
       applied: false,
       votes: {},
+      judgments: {},
       deadline: 0,
       players: g.players.map((p) => ({
         ...p,
+        departed: false,
         lives: g.maxLives,
         score: 0,
         photo: undefined,
         review: undefined,
       })),
     };
-  if (a.type === "forfeit") {
+  if (
+    a.type === "forfeit" &&
+    g.phase !== "lobby" &&
+    g.phase !== "over"
+  ) {
     const players = g.players.map((p) =>
       p.id === "0" ? { ...p, lives: 0, departed: true, photo: undefined } : p,
     );
     const remaining = players.filter(
       (p) => !p.departed && (g.mode === "battle" || p.lives > 0),
     );
-    return { ...g, players, phase: remaining.length <= 1 ? "over" : g.phase };
+    return {
+      ...g,
+      players,
+      // Hand the host role to the first player still in the game.
+      host:
+        g.host === "0"
+          ? (players.find((p) => !p.departed)?.id ?? g.host)
+          : g.host,
+      phase: remaining.length <= 1 ? "over" : g.phase,
+    };
   }
   return g;
 }

@@ -20,7 +20,13 @@ import * as Picker from "expo-image-picker";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useGame } from "./game/context";
-import { photos, prompts, type Mode, type Player } from "./game/engine";
+import {
+  photos,
+  prompts,
+  isRejected,
+  type Mode,
+  type Player,
+} from "./game/engine";
 import { demoService } from "./game/services";
 import { useParty } from "./party/context";
 import { PartyLobby, PartyName } from "./party/components";
@@ -419,7 +425,7 @@ function ModeDetails() {
         <Note>
           {m.id === "battle"
             ? "Anonymous voting. No self-votes. Shared wins welcome."
-            : "Photos count unless challenged. Mock review resolves disputes."}
+            : "Players accept or reject each photo. Most rejections costs a life."}
         </Note>
       </Card>
       <Button
@@ -1412,7 +1418,7 @@ function GameScreen() {
           <Body>
             {battle
               ? "Vote for the photo that best matches. Names stay hidden until voting ends."
-              : "Think a photo misses the prompt? Challenge it before the timer ends."}
+              : "Accept or reject each photo before the timer ends. Most rejections wins."}
           </Body>
           {battle && g.players.filter((p) => p.photo).length < 2 && (
             <Note>Not enough photos to vote. No points will be awarded.</Note>
@@ -1475,27 +1481,54 @@ function GameScreen() {
                 ) : (
                   <>
                     <Note>
-                      {p.review === "accepted"
-                        ? "Accepted · matches the prompt"
-                        : p.review === "rejected"
-                          ? "Rejected · misses the prompt"
-                          : p.review === "unavailable"
-                            ? "Review unavailable · life preserved"
-                            : p.review === "checking"
-                              ? "Checking photo…"
-                              : p.photo
-                                ? "Counts unless challenged"
-                                : "Missed · loses one life"}
+                      {!p.photo
+                        ? "Missed · loses one life"
+                        : Object.keys(g.judgments[p.id] ?? {}).length
+                          ? `${Object.values(g.judgments[p.id]).filter(Boolean).length} accepted · ${Object.values(g.judgments[p.id]).filter((v) => !v).length} rejected`
+                          : "Counts unless most players reject it"}
                     </Note>
-                    {p.photo && p.id !== "0" && (
-                      <Button
-                        title={p.review ? "Reviewed" : "Challenge"}
-                        icon="thumbs-down"
-                        secondary
-                        disabled={!!p.review || seconds === 0}
-                        onPress={() => setChallenge(p)}
-                      />
-                    )}
+                    {p.photo &&
+                      p.id !== "0" &&
+                      (g.judgments[p.id]?.["0"] === undefined ? (
+                        <View style={s.row}>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              title="Accept"
+                              icon="check"
+                              disabled={seconds === 0 || !alive}
+                              onPress={() =>
+                                send({
+                                  type: "judge",
+                                  reviewer: "0",
+                                  target: p.id,
+                                  accept: true,
+                                })
+                              }
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              title="Reject"
+                              icon="thumbs-down"
+                              secondary
+                              disabled={seconds === 0 || !alive}
+                              onPress={() =>
+                                send({
+                                  type: "judge",
+                                  reviewer: "0",
+                                  target: p.id,
+                                  accept: false,
+                                })
+                              }
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <Note>
+                          You {g.judgments[p.id]["0"] ? "accepted" : "rejected"}{" "}
+                          this photo
+                        </Note>
+                      ))}
                   </>
                 )}
               </View>
@@ -1534,7 +1567,7 @@ function GameScreen() {
                         ? `${Object.values(g.votes).filter((id) => id === p.id).length} votes this round`
                         : !p.photo
                           ? "Missed · −1 life"
-                          : p.review === "rejected"
+                          : isRejected(g, p)
                             ? "Rejected · −1 life"
                             : p.review === "unavailable"
                               ? "Review unavailable · life preserved"
