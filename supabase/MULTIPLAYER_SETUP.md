@@ -78,7 +78,7 @@ Open the printed URL in Chrome and Edge, or regular and incognito windows:
 4. Everyone marks ready. The host clicks **Start the hunt**.
 5. Both get the same prompt, countdown and submission deadline.
 6. Submit actual photos. Other players cannot see them before reveal.
-7. In Album/Live, challenge a photo: confirmation warns that it automatically succeeds. Life loss happens once at round settlement.
+7. In Album/Live, challenge a photo: after the AI setup below, Gemini checks the round prompt. Only a clear mismatch costs one life at settlement.
 8. In Battle, vote once for someone else's anonymous entry. Authors and scores appear in results.
 9. Refresh mid-match to confirm recovery. Explicit **Leave match** requires a forfeit confirmation; merely closing a tab does not forfeit.
 10. Complete the match; the host can return to the lobby for a rematch. Everyone readies again.
@@ -98,3 +98,16 @@ npm run test:game:web
 The first three checks are local. The live checks require this setup and use disposable guest identities and test rooms. Avoid repeatedly creating guests in a short period because Supabase limits anonymous signups per IP. Live test files are subject to the same retention policy as other game files.
 
 The game backend and cleanup code may be implemented locally before these dashboard steps are completed. Until both migrations and the function are deployed and tested, do not assume shared gameplay/media or scheduled cleanup are active.
+
+## Enable Gemini photo challenges
+
+1. In **Edge Functions > Secrets**, save `GEMINI_API_KEY` with your Google AI Studio API key. Keep it out of Expo environment files. The default model is `gemini-3.5-flash-lite`; an optional server secret `GEMINI_MODEL` overrides it.
+2. Copy all of `supabase/migrations/20261118000100_ai_photo_challenges.sql` into a **new SQL Editor query** and run it once. The original multiplayer migration must already be applied. Do not rerun the original migrations.
+3. Open **Edge Functions > rapid-api**, replace its `index.ts` with the complete updated `supabase/functions/game-media/index.ts`, and deploy the update. Keep gateway **Verify JWT** off; the handler checks user sessions itself. The entire implementation stays in this one file for dashboard deployment.
+4. Reload the updated app. Start a new Album/Live match with two players and challenge a photo. The confirmation explains that the photo is sent to Google Gemini. All players see the AI status and explanation.
+
+Challenges reserve one review per entry, shared across players, so duplicate clicks do not make more AI calls. Only the service role can record the verdict. The backend supplies the stored JPEG and actual round prompt, ignoring client-supplied images, prompts, or verdicts. Battle voting is unchanged, and the solo demo remains simulated.
+
+A review has a 12-second Gemini timeout, with a short extension for challenges near the round deadline. Clear mismatches lose one life at settlement; matching, uncertain, blocked, unavailable, malformed, quota-limited, and late responses preserve acceptance. Failed reviews are not automatically retried. If the function stops mid-request, the review expires at the deadline and the game continues. Life deductions cannot change after settlement. This fallback uses acceptance, not a player vote.
+
+Test both a clearly matching photo and a clear mismatch. Check **rapid-api > Invocations/Logs** for unexpected failures. Automated tests mock Gemini and verify database permissions, duplicates, safe fallbacks and scoring; they do not prove the deployed key/model works. Review the project's actual Gemini quota in AI Studio and the free-tier data-use terms before inviting players.

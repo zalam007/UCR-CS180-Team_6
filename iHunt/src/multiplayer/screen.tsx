@@ -400,9 +400,9 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
             <>
               <Title small>Reveal & challenge</Title>
               <Body>
-                Unchallenged photos are accepted. For now, every valid challenge
-                succeeds and costs the photo’s owner one life at the end of this
-                round.
+                Challenge a photo to have Google Gemini check it against the
+                prompt. Only a clear mismatch costs its owner one life. Uncertain
+                or unavailable reviews keep the photo accepted.
               </Body>
             </>
           )}
@@ -444,11 +444,25 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 {entry.rejected && (
                   <Body>Rejected — loses 1 life this round.</Body>
                 )}
+                {entry.review_status === "pending" && (
+                  <Body>AI is checking this photo…</Body>
+                )}
+                {entry.review_status === "matches" && (
+                  <Body>AI confirmed this photo matches.</Body>
+                )}
+                {entry.review_status === "uncertain" && (
+                  <Body>AI could not decide. Photo stays accepted.</Body>
+                )}
+                {entry.review_status === "unavailable" && (
+                  <Body>AI review unavailable. Photo stays accepted.</Body>
+                )}
+                {!!entry.review_reason && <Body>{entry.review_reason}</Body>}
                 {!finished &&
                   round.phase === "review" &&
                   eligible &&
                   !entry.is_mine &&
-                  !entry.rejected && (
+                  !entry.rejected &&
+                  !entry.review_status && (
                     <Button
                       title="Challenge photo"
                       secondary
@@ -456,12 +470,15 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                       onPress={() =>
                         setConfirmation({
                           title: "Confirm challenge",
-                          text: "This challenge will automatically reject the photo and cost its owner one life. It cannot be undone.",
-                          action: () =>
-                            request("game_challenge", {
-                              p_round_id: round.id,
-                              p_entry_id: entry.id,
-                            }),
+                          text: "Send this photo to Google Gemini to check the prompt? Only a clear mismatch costs its owner one life. Each photo gets one AI review.",
+                          action: async () => {
+                            const result = await mediaCall<{ snapshot: Party }>({
+                              action: "challenge",
+                              round_id: round.id,
+                              entry_id: entry.id,
+                            });
+                            apply(result.snapshot);
+                          },
                         })
                       }
                     />
