@@ -166,15 +166,20 @@ async function waitFor(client, predicate, timeout = 45000) {
   console.log(
     "PASS: real JPEGs upload, validate, remain private until reveal, and download through authorized URLs.",
   );
-  await rpc(b.client, "game_challenge", {
-    p_round_id: round,
-    p_entry_id: entry,
+  const reviewed = await media(b.client, {
+    action: "challenge",
+    round_id: round,
+    entry_id: entry,
   });
+  const verdict = reviewed.snapshot.match.round.entries.find((e) => e.id === entry);
+  assert.ok(["matches", "does_not_match", "uncertain", "unavailable"].includes(verdict.review_status));
+  assert.equal(verdict.rejected, verdict.review_status === "does_not_match");
   state = await waitFor(a.client, (s) => s.match.round.phase === "summary");
-  assert.equal(state.match.players.find((p) => p.user_id === a.id).lives, 0);
+  assert.equal(state.match.players.find((p) => p.user_id === a.id).lives, verdict.rejected ? 0 : 1);
   assert.equal(state.match.players.find((p) => p.user_id === b.id).lives, 1);
-  state = await waitFor(b.client, (s) => s.match.status === "finished");
-  assert.deepEqual(state.match.winners, [b.id]);
+  // If the photo stays accepted, let both players miss the next round to finish.
+  state = await waitFor(b.client, (s) => s.match.status === "finished", 180000);
+  assert.deepEqual(state.match.winners, verdict.rejected ? [b.id] : []);
   assert.ok(state.match.media_expires_at);
   if (process.env.IHUNT_VERIFY_CLEANUP === "1") {
     const before = await a.client.storage
@@ -228,7 +233,7 @@ async function waitFor(client, predicate, timeout = 45000) {
   assert.equal(reset.status, "lobby");
   assert.ok(reset.members.every((m) => !m.ready));
   console.log(
-    "PASS: challenge deducts once, both guests get the same winner, and rematch resets the lobby.",
+    "PASS: AI verdict controls life loss, the match finishes, and rematch resets the lobby.",
   );
 })()
   .catch((e) => {

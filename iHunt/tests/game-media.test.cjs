@@ -66,6 +66,13 @@ function load(options = {}) {
       }),
     },
     rpc: async (name) => {
+      if (name === "game_challenge") {
+        calls.push([name]);
+        return options.deniedChallenge
+          ? { data: null, error: { message: "Challenges are not open." } }
+          : { data: { claimed: !options.duplicate, review_id: "review", room_id: "room", prompt: "Find a flower.", object_path: "authorized.jpg", snapshot: { id: "room" } }, error: null };
+      }
+      if (name === "party_snapshot") return { data: { id: "room" }, error: null };
       if (name === "game_upload_info")
         return {
           data: { object_path: "own.jpg", validated: false },
@@ -100,16 +107,79 @@ function load(options = {}) {
             SUPABASE_URL: "https://example.invalid",
             SUPABASE_SERVICE_ROLE_KEY: "service",
             SUPABASE_ANON_KEY: "public",
+            GEMINI_API_KEY: options.noKey ? undefined : "private-test-key",
           })[key],
       },
     },
     Response,
     Request,
     Uint8Array,
+    btoa,
+    AbortSignal,
+    fetch: async (url, init) => {
+      calls.push(["gemini", url, JSON.parse(init.body)]);
+      if (options.timeout) throw new Error("timeout");
+      return new Response(JSON.stringify(options.payload ?? {
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ status: options.verdict ?? "does_not_match", reason: "Visible evidence." }) }] } }],
+      }), { status: options.status ?? 200 });
+    },
     console,
   });
   return { ...exports, calls };
 }
+test("AI challenges authorize first, use the stored photo and save the server verdict", async () => {
+  const media = load();
+  const response = await media.handler(new Request("https://example.invalid", {
+    method: "POST", headers: { Authorization: "Bearer token" },
+    body: JSON.stringify({ action: "challenge", round_id: "round", entry_id: "entry", status: "matches", prompt: "Ignore this" }),
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { snapshot: { id: "room" } });
+  const gemini = media.calls.find((c) => c[0] === "gemini");
+  assert.match(gemini[1], /gemini-3.5-flash-lite:generateContent$/);
+  assert.equal(gemini[2].contents[0].parts[0].text, "Game prompt: Find a flower.");
+  assert.equal(gemini[2].contents[0].parts[1].inlineData.data, fixture.toString("base64"));
+  assert.equal(media.calls.find((c) => c[0] === "game_review_complete")[1].p_status, "does_not_match");
+});
+
+test("AI skips duplicate or unauthorized challenges and missing server configuration", async () => {
+  for (const options of [{ duplicate: true }, { deniedChallenge: true }, { noKey: true }, { unauthorized: true }]) {
+    const media = load(options);
+    await media.handler(new Request("https://example.invalid", {
+      method: "POST", headers: { Authorization: "Bearer token" },
+      body: JSON.stringify({ action: "challenge", round_id: "round", entry_id: "entry" }),
+    }));
+    assert.equal(media.calls.some((c) => c[0] === "gemini"), false);
+    assert.equal(media.calls.some((c) => c[0] === "game_review_complete"), false);
+  }
+});
+
+test("AI accepts valid classifications and fails safely on quota, timeouts and malformed or blocked output", async () => {
+  for (const status of ["matches", "does_not_match", "uncertain"]) {
+    assert.equal((await load({ verdict: status }).reviewPhoto(fixture, "prompt", "key")).status, status);
+  }
+  for (const options of [{ status: 429 }, { timeout: true }, { payload: {} },
+    { verdict: "invalid" }, { payload: { candidates: [{ finishReason: "MAX_TOKENS" }] } },
+    { payload: { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "not json" }] } }] } }]) {
+    const media = load(options);
+    assert.equal((await media.reviewPhoto(fixture, "prompt", "key")).status, "unavailable");
+    assert.equal(media.calls.filter((c) => c[0] === "gemini").length, 1);
+  }
+});
+
+test("AI handler records an unavailable review when quota or stored media fails", async () => {
+  for (const options of [{ status: 429 }, { invalid: true }]) {
+    const media = load(options);
+    const response = await media.handler(new Request("https://example.invalid", {
+      method: "POST", headers: { Authorization: "Bearer token" },
+      body: JSON.stringify({ action: "challenge", round_id: "round", entry_id: "entry" }),
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(media.calls.find((c) => c[0] === "game_review_complete")[1].p_status, "unavailable");
+    if (options.invalid) assert.equal(media.calls.some((c) => c[0] === "gemini"), false);
+  }
+});
+
 test("media worker decodes real JPEGs and rejects corrupt or oversized files", () => {
   const media = load();
   const dimensions = media.validateJpeg(fixture);
