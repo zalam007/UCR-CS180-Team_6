@@ -1,8 +1,12 @@
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
+import * as Picker from "expo-image-picker";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Image,
   BackHandler,
+  Image,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -15,16 +19,22 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useLocalSearchParams } from "expo-router";
-import * as Picker from "expo-image-picker";
-import * as Clipboard from "expo-clipboard";
-import * as Haptics from "expo-haptics";
+
+import { authError, useAuth } from "../auth/context";
 import { useGame } from "../application/game/context";
-import { photos, prompts, type Mode, type Player } from "../domain/game/engine";
-import { demoService } from "../infrastructure/game/services";
 import { useParty } from "../application/party/context";
-import { PartyLobby, PartyName } from "./party-components";
+
+import {
+  isRejected,
+  photos,
+  prompts,
+  type Mode,
+  type Player,
+} from "../domain/game/engine";
+
+import { demoService } from "../infrastructure/game/services";
 import { partyError } from "../infrastructure/party/service";
+import { PartyLobby, PartyName } from "./party-components";
 import {
   Art,
   Avatar,
@@ -32,14 +42,14 @@ import {
   Button,
   Card,
   Field,
-  Icon,
   Heart,
+  Icon,
   IconButton,
   Label,
   Photo,
+  s,
   Title,
   Wordmark,
-  s,
 } from "./ui/components";
 import { C, F } from "./ui/theme";
 const modes: {
@@ -419,7 +429,7 @@ function ModeDetails() {
         <Note>
           {m.id === "battle"
             ? "Anonymous voting. No self-votes. Shared wins welcome."
-            : "Photos count unless challenged. Mock review resolves disputes."}
+            : "Players accept or reject each photo. Most rejections costs a life."}
         </Note>
       </Card>
       <Button
@@ -807,22 +817,38 @@ function AddFriend() {
 }
 function Auth({ signup = false }: { signup?: boolean }) {
   const { setName } = useGame();
+  const { signIn, signUp } = useAuth();
   const [name, setLocalName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   async function submit() {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      if (signup && !name.trim()) throw Error("Enter your display name.");
-      await demoService.authenticate(email, password);
-      if (name.trim()) setName(name.trim());
+      if (signup) {
+        const result = await signUp(email, password, name);
+        if (result.needsEmailConfirmation) {
+          setNotice(
+            "Account created. Check your email to confirm the account, then sign in.",
+          );
+          return;
+        }
+        setName(name.trim());
+      } else {
+        const user = await signIn(email, password);
+        const displayName = user.user_metadata?.display_name;
+        if (typeof displayName === "string" && displayName.trim()) {
+          setName(displayName.trim());
+        }
+      }
       enterHome();
     } catch (e) {
-      setError((e as Error).message);
+      setError(authError(e));
     } finally {
       setBusy(false);
     }
@@ -860,6 +886,7 @@ function Auth({ signup = false }: { signup?: boolean }) {
         <Text style={st.bold}>{show ? "Hide" : "Show"} password</Text>
       </Pressable>
       {error && <Note error>{error}</Note>}
+      {notice && <Note>{notice}</Note>}
       <Button
         title={signup ? "Create account" : "Log in"}
         loading={busy}
@@ -889,14 +916,31 @@ function Auth({ signup = false }: { signup?: boolean }) {
         onPress={enterHome}
       />
       <Note>
-        Demo only. No account is created and no credentials are stored.
+        You can explore as a guest, or use an account to keep your identity
+        across sessions.
       </Note>
     </Shell>
   );
 }
 function Reset() {
+  const { resetPassword } = useAuth();
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit() {
+    setBusy(true);
+    setError("");
+    setDone(false);
+    try {
+      await resetPassword(email);
+      setDone(true);
+    } catch (e) {
+      setError(authError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Shell title="Reset password">
       <Title>A fresh start.</Title>
@@ -907,14 +951,16 @@ function Reset() {
         keyboardType="email-address"
       />
       <Button
-        title="Preview reset request"
+        title="Send reset email"
         disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)}
-        onPress={() => setDone(true)}
+        loading={busy}
+        onPress={() => void submit()}
       />
+      {error && <Note error>{error}</Note>}
       {done && (
         <Note>
-          This is a demo. No email was sent. Use Explore the demo to play
-          without an account.
+          If an account exists for that email, Supabase sent a password-reset
+          message.
         </Note>
       )}
     </Shell>
@@ -922,8 +968,23 @@ function Reset() {
 }
 function Profile() {
   const { name, setName } = useGame();
+  const { signOut } = useAuth();
   const [edit, setEdit] = useState(false);
   const [value, setValue] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try {
+      await signOut();
+      router.replace("/");
+    } catch (e) {
+      setError(authError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Shell title="Your explorer profile">
       <View style={st.artHero}>
@@ -952,16 +1013,19 @@ function Profile() {
         onPress={() => go("settings")}
       />
       <Button
-        title="Log out of demo"
+        title="Sign out"
         secondary
         icon="log-out"
-        onPress={() => router.replace("/")}
+        loading={busy}
+        onPress={() => void logout()}
       />
+      {error && <Note error>{error}</Note>}
     </Shell>
   );
 }
 function Settings() {
   const { haptics, setHaptics } = useGame();
+  const { user } = useAuth();
   return (
     <Shell title="Settings">
       <Title>Your way to play.</Title>
@@ -988,10 +1052,13 @@ function Settings() {
       </Card>
       <Card>
         <Label>ACCOUNT</Label>
-        <Body>
-          You’re exploring with a local demo profile. No email or password is
-          saved.
-        </Body>
+        {user && !(user as { is_anonymous?: boolean }).is_anonymous ? (
+          <Body>
+            {`Signed in as ${user.email ?? "your iHunt account"}.`}
+          </Body>
+        ) : (
+          <Body>You’re currently playing with a guest account.</Body>
+        )}
       </Card>
     </Shell>
   );
@@ -1412,7 +1479,7 @@ function GameScreen() {
           <Body>
             {battle
               ? "Vote for the photo that best matches. Names stay hidden until voting ends."
-              : "Think a photo misses the prompt? Challenge it before the timer ends."}
+              : "Accept or reject each photo before the timer ends. Most rejections wins."}
           </Body>
           {battle && g.players.filter((p) => p.photo).length < 2 && (
             <Note>Not enough photos to vote. No points will be awarded.</Note>
@@ -1475,27 +1542,54 @@ function GameScreen() {
                 ) : (
                   <>
                     <Note>
-                      {p.review === "accepted"
-                        ? "Accepted · matches the prompt"
-                        : p.review === "rejected"
-                          ? "Rejected · misses the prompt"
-                          : p.review === "unavailable"
-                            ? "Review unavailable · life preserved"
-                            : p.review === "checking"
-                              ? "Checking photo…"
-                              : p.photo
-                                ? "Counts unless challenged"
-                                : "Missed · loses one life"}
+                      {!p.photo
+                        ? "Missed · loses one life"
+                        : Object.keys(g.judgments[p.id] ?? {}).length
+                          ? `${Object.values(g.judgments[p.id]).filter(Boolean).length} accepted · ${Object.values(g.judgments[p.id]).filter((v) => !v).length} rejected`
+                          : "Counts unless most players reject it"}
                     </Note>
-                    {p.photo && p.id !== "0" && (
-                      <Button
-                        title={p.review ? "Reviewed" : "Challenge"}
-                        icon="thumbs-down"
-                        secondary
-                        disabled={!!p.review || seconds === 0}
-                        onPress={() => setChallenge(p)}
-                      />
-                    )}
+                    {p.photo &&
+                      p.id !== "0" &&
+                      (g.judgments[p.id]?.["0"] === undefined ? (
+                        <View style={s.row}>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              title="Accept"
+                              icon="check"
+                              disabled={seconds === 0 || !alive}
+                              onPress={() =>
+                                send({
+                                  type: "judge",
+                                  reviewer: "0",
+                                  target: p.id,
+                                  accept: true,
+                                })
+                              }
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              title="Reject"
+                              icon="thumbs-down"
+                              secondary
+                              disabled={seconds === 0 || !alive}
+                              onPress={() =>
+                                send({
+                                  type: "judge",
+                                  reviewer: "0",
+                                  target: p.id,
+                                  accept: false,
+                                })
+                              }
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <Note>
+                          You {g.judgments[p.id]["0"] ? "accepted" : "rejected"}{" "}
+                          this photo
+                        </Note>
+                      ))}
                   </>
                 )}
               </View>
@@ -1534,7 +1628,7 @@ function GameScreen() {
                         ? `${Object.values(g.votes).filter((id) => id === p.id).length} votes this round`
                         : !p.photo
                           ? "Missed · −1 life"
-                          : p.review === "rejected"
+                          : isRejected(g, p)
                             ? "Rejected · −1 life"
                             : p.review === "unavailable"
                               ? "Review unavailable · life preserved"

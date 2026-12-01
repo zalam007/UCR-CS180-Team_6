@@ -26,6 +26,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
     for (const file of [
       "20261104000100_party_lobbies.sql",
       "20261104000200_multiplayer_games.sql",
+      "20261118000100_ai_photo_challenges.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
@@ -204,7 +205,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       },
     );
     await t.test(
-      "a challenge automatically rejects once, with one authoritative life deduction",
+      "only a service-verified mismatch rejects once, with one authoritative life deduction",
       async () => {
         const own = state.match.round.entries.find(
           (e) => e.author_id === users[0],
@@ -216,14 +217,24 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
           ]),
           /another player/,
         );
-        state = await as(users[1], "public.game_challenge($1,$2)", [
+        const claim = await as(users[1], "public.game_challenge($1,$2)", [
           state.match.round.id,
           own.id,
         ]);
-        await as(users[1], "public.game_challenge($1,$2)", [
+        const duplicate = await as(users[1], "public.game_challenge($1,$2)", [
           state.match.round.id,
           own.id,
         ]);
+        assert.equal(claim.claimed, true);
+        assert.equal(duplicate.claimed, false);
+        state = await party(users[1], state.id);
+        assert.equal(state.match.round.entries.find((e) => e.id === own.id).rejected, false);
+        assert.equal(state.match.round.entries.find((e) => e.id === own.id).review_status, "pending");
+        await assert.rejects(as(users[1], "public.game_review_complete($1,'does_not_match','Mismatch')", [claim.review_id]), /permission denied/);
+        await as(null, "public.game_review_complete($1,'does_not_match','Clear mismatch')", [claim.review_id], "service_role");
+        await as(null, "public.game_review_complete($1,'matches','Changed verdict')", [claim.review_id], "service_role");
+        state = await party(users[1], state.id);
+        assert.equal(state.match.round.entries.find((e) => e.id === own.id).rejected, true);
         assert.equal(
           state.match.players.find((p) => p.user_id === users[0]).lives,
           1,
@@ -337,6 +348,37 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
         await as(users[1], "public.party_leave($1)", [state.id]);
       },
     );
+    await t.test("matches, uncertain, unavailable and late reviews preserve lives", async () => {
+      for (const verdict of ["matches", "uncertain", "unavailable", "late", "abandoned"]) {
+        state = await openSubmission(users[0], await start(await makeRoom("album")));
+        a = await upload(users[0], state);
+        state = await submit(users[0], state, a);
+        b = await upload(users[1], state);
+        state = await submit(users[1], state, b);
+        const target = state.match.round.entries.find((e) => e.author_id === users[0]);
+        await assert.rejects(as(users[2], "public.game_challenge($1,$2)", [state.match.round.id, target.id]), /Join this room/);
+        const claim = await as(users[1], "public.game_challenge($1,$2)", [state.match.round.id, target.id]);
+        if (verdict === "late" || verdict === "abandoned") {
+          await deadline(state);
+          state = await advance(users[0], state);
+        }
+        if (verdict !== "abandoned") {
+          await as(null, "public.game_review_complete($1,$2,'Review evidence')", [claim.review_id, verdict === "late" ? "does_not_match" : verdict], "service_role");
+        }
+        state = await party(users[0], state.id);
+        assert.equal(state.match.round.entries.find((e) => e.id === target.id).rejected, false);
+        if (verdict === "late" || verdict === "abandoned") {
+          assert.equal(state.match.round.entries.find((e) => e.id === target.id).review_status, "unavailable");
+        }
+        if (state.match.round.phase !== "summary") {
+          await deadline(state);
+          state = await advance(users[0], state);
+        }
+        assert.ok(state.match.players.every((p) => p.lives === 1));
+        await as(users[0], "public.party_leave($1)", [state.id]);
+        await as(users[1], "public.party_leave($1)", [state.id]);
+      }
+    });
     await t.test(
       "simultaneous misses cause a draw, not double penalties",
       async () => {
