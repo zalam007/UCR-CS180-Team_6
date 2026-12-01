@@ -1,1 +1,1 @@
-export { Welcome as default } from "../screens";
+export { Welcome as default } from "../presentation/screens";

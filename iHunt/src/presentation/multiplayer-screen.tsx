@@ -11,20 +11,20 @@ import {
   Title,
   Wordmark,
   s,
-} from "../ui/components";
-import { C, F } from "../ui/theme";
-import { useParty } from "../party/context";
-import { partyError, partyRpc, type Party } from "../party/service";
-import { modeNames } from "../party/components";
+} from "./ui/components";
+import { C, F } from "./ui/theme";
+import { useParty } from "../application/party/context";
+import { partyError, partyRpc, type Party } from "../infrastructure/party/service";
+import { modeNames } from "./party-components";
 import {
   mediaCall,
   preparePhoto,
-  reservePhoto,
-  submitPhoto,
   type PreparedPhoto,
   type UploadTicket,
-} from "./service";
-import type { MatchSnapshot } from "./types";
+} from "../infrastructure/multiplayer/service";
+
+import { submitGamePhoto } from "../application/multiplayer/photo-submission";
+import type { MatchSnapshot } from "../domain/multiplayer/types";
 
 const home = () =>
   router.replace({ pathname: "/[page]", params: { page: "home" } });
@@ -217,15 +217,14 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
 
     try {
       await act(async () => {
-        if (!ticket.current) {
-          ticket.current = await reservePhoto(round.id);
-        }
-
-        const result = await submitPhoto(
+        const result = await submitGamePhoto(
           round.id,
           photo,
           ticket.current,
           setUploadStage,
+          (reservedTicket) => {
+            ticket.current = reservedTicket;
+          },
         );
 
         apply(result);

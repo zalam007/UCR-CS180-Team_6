@@ -9,7 +9,7 @@ import React, {
     useState,
 } from "react";
 import { Platform } from "react-native";
-import { supabase } from "../lib/supabase";
+import { supabase } from "../infrastructure/supabase/client";
 
 export type SignUpResult = {
   user: User | null;

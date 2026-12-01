@@ -7,9 +7,8 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, View } from "react-native";
 import { AuthProvider } from "../auth/context";
-import { GameProvider } from "../game/context";
-import { PartyProvider } from "../party/context";
-
+import { GameProvider } from "../application/game/context";
+import { PartyProvider } from "../application/party/context";
 export default function Layout() {
   const [loaded, error] = useFonts({
     Fredoka_600SemiBold,

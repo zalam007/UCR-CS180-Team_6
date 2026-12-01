@@ -12,7 +12,7 @@ import {
   type Game,
   type Action,
   type Mode,
-} from "./engine";
+} from "../../domain/game/engine";
 const Context = createContext<{
   game: Game;
   send: (a: Action) => void;

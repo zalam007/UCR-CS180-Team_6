@@ -1,6 +1,6 @@
-import type { Mode } from "../game/engine";
-import { supabase } from "../lib/supabase";
-import type { MatchSnapshot } from "../multiplayer/types";
+import type { Mode } from "../../domain/game/engine";
+import { supabase } from "../supabase/client";
+import type { MatchSnapshot } from "../../domain/multiplayer/types";
 
 export type PartyMember = {
   user_id: string;

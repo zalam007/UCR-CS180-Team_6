@@ -19,19 +19,22 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { authError, useAuth } from "./auth/context";
-import { useGame } from "./game/context";
+
+import { authError, useAuth } from "../auth/context";
+import { useGame } from "../application/game/context";
+import { useParty } from "../application/party/context";
+
 import {
   isRejected,
   photos,
   prompts,
   type Mode,
   type Player,
-} from "./game/engine";
-import { demoService } from "./game/services";
-import { PartyLobby, PartyName } from "./party/components";
-import { useParty } from "./party/context";
-import { partyError } from "./party/service";
+} from "../domain/game/engine";
+
+import { demoService } from "../infrastructure/game/services";
+import { partyError } from "../infrastructure/party/service";
+import { PartyLobby, PartyName } from "./party-components";
 import {
   Art,
   Avatar,
@@ -106,7 +109,7 @@ export function Welcome() {
   return (
     <SafeAreaView style={st.fixedScreen}>
       <Image
-        source={require("../assets/background.png")}
+        source={require("../../assets/background.png")}
         style={st.screenBackground}
         resizeMode="stretch"
         accessible={false}
@@ -187,7 +190,7 @@ function Shell({
     >
       {home && (
         <Image
-          source={require("../assets/background.png")}
+          source={require("../../assets/background.png")}
           style={st.screenBackground}
           resizeMode="stretch"
           accessible={false}

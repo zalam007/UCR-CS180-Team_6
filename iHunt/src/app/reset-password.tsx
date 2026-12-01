@@ -10,9 +10,9 @@ import {
     Text,
 } from "react-native";
 import { authError } from "../auth/context";
-import { supabase } from "../lib/supabase";
-import { Body, Button, Field, Title } from "../ui/components";
-import { C, F } from "../ui/theme";
+import { supabase } from "../infrastructure/supabase/client";
+import { Body, Button, Field, Title } from "../presentation/ui/components";
+import { C, F } from "../presentation/ui/theme";
 
 function tokenParams(url: string | null) {
   if (!url) return new URLSearchParams();
