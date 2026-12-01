@@ -1,3 +1,4 @@
+import { AudioProvider } from "../application/audio/context";
 import { Fredoka_600SemiBold, useFonts } from "@expo-google-fonts/fredoka";
 import {
   PlusJakartaSans_500Medium,
@@ -34,7 +35,8 @@ export default function Layout() {
     <AuthProvider>
       <PartyProvider>
         <GameProvider>
-          <StatusBar style="dark" />
+          <AudioProvider>
+            <StatusBar style="dark" />
           <Stack
             screenOptions={{
               headerShown: false,
@@ -42,6 +44,7 @@ export default function Layout() {
               animation: "slide_from_right",
             }}
           />
+          </AudioProvider>
         </GameProvider>
       </PartyProvider>
     </AuthProvider>
