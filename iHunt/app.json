@@ -37,7 +37,8 @@
           "cameraPermission": "Take a new photo for your iHunt challenge.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true,
