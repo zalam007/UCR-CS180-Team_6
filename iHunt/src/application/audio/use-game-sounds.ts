@@ -10,6 +10,8 @@ export function useGameSounds(
   const { playEffect } = useGameAudio();
 
   const countdownPlayed = useRef<string | null>(null);
+  const resultPlayed = useRef<string | null>(null);
+  const damagePlayed = useRef<string | null>(null);
 
   const round = match.round;
   const me = match.players.find(
@@ -41,6 +43,66 @@ export function useGameSounds(
     round.phase,
     round.id,
     seconds,
+    playEffect,
+  ]);
+
+  useEffect(() => {
+    const result = round.results?.find(
+      (player) => player.user_id === userId
+    );
+
+    if (
+      result &&
+      result.life_lost > 0 &&
+      damagePlayed.current !== round.id
+    ) {
+      damagePlayed.current = round.id;
+
+      if (match.status === "active") {
+        void playEffect("damage");
+      }
+    }
+  }, [
+    round.results,
+    round.id,
+    userId,
+    match.status,
+    playEffect,
+  ]);
+
+  useEffect(() => {
+    if (
+      match.status !== "finished" ||
+      !me ||
+      me.forfeited ||
+      !userId ||
+      resultPlayed.current === match.id ||
+      !match.outcome
+    ) {
+      return;
+    }
+
+    resultPlayed.current = match.id;
+
+    if (
+      match.outcome === "draw" ||
+      match.outcome === "abandoned"
+    ) {
+      return;
+    }
+
+    if (match.winners.includes(userId)) {
+      void playEffect("victory");
+    } else {
+      void playEffect("defeat");
+    }
+  }, [
+    match.id,
+    match.status,
+    match.outcome,
+    match.winners,
+    me,
+    userId,
     playEffect,
   ]);
 }
