@@ -62,7 +62,7 @@
     "lint": "expo lint",
     "start:tunnel": "expo start --go --tunnel ngrok --max-workers 2",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/engine.test.cjs tests/party-database.test.cjs tests/multiplayer-database.test.cjs tests/game-media.test.cjs",
+    "test": "node --test tests/engine.test.cjs tests/engine-extra.test.cjs tests/services.test.cjs tests/photo-submission.test.cjs tests/chat.test.cjs tests/party-database.test.cjs tests/multiplayer-database.test.cjs tests/game-media.test.cjs",
     "test:party": "node tests/party-live.cjs",
     "test:party:web": "node tests/party-browser.cjs",
     "test:game": "node tests/game-live.cjs",

@@ -72,6 +72,22 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await expect(
       guest.getByRole("button", { name: "Choose photo", exact: true }),
     ).toBeVisible();
+    await expect(host.getByText("GAME CHAT", { exact: true })).toBeVisible();
+    await expect(guest.getByText("GAME CHAT", { exact: true })).toBeVisible();
+    await host.getByLabel("Chat message").fill("Hello from the host");
+    await host
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    await expect(guest.getByText("Hello from the host", { exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    await guest.getByLabel("Chat message").fill("Hello from the guest");
+    await guest
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    await expect(host.getByText("Hello from the guest", { exact: true })).toBeVisible({
+      timeout: 30000,
+    });
     console.log("PASS: host starts and both browsers enter the shared round.");
     const pixels = new Uint8Array(64 * 64 * 4);
     for (let i = 0; i < pixels.length; i += 4) {
