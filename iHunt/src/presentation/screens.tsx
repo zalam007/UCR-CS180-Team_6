@@ -1,3 +1,4 @@
+import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -280,13 +281,7 @@ const sampleInvite: { playerCount: number; status: "lobby" | "playing" } = {
 };
 
 export function Home() {
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode("home");
-    }, [setMusicMode])
-  );
+  useGameMusic();
 
   const { create } = useGame();
   const { party } = useParty();
@@ -391,17 +386,7 @@ export function Home() {
 }
 function ModeDetails() {
   const { mode } = useLocalSearchParams<{ mode: Mode }>();
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode(
-        mode === "album" ? "album" :
-        mode === "live" ? "hunt" :
-        "home"
-      );
-    }, [mode, setMusicMode])
-  );
+  useGameMusic(mode);
   const m = modes.find((x) => x.id === mode) || modes[0];
   const { create } = useGame();
   const party = useParty();
@@ -1795,17 +1780,7 @@ function GameScreen() {
 }
 function GameRound() {
   const { game } = useGame();
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode(
-        game.mode === "album" ? "album" :
-        game.mode === "live" ? "hunt" :
-        "home"
-      );
-    }, [game.mode, setMusicMode])
-  );
+  useGameMusic(game.mode);
   return <GameScreen key={game.round} />;
 }
 export function Screens({ screen }: { screen: string }) {
