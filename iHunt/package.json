@@ -63,12 +63,13 @@
     "lint": "expo lint",
     "start:tunnel": "expo start --go --tunnel ngrok --max-workers 2",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/engine.test.cjs tests/engine-extra.test.cjs tests/services.test.cjs tests/photo-submission.test.cjs tests/chat.test.cjs tests/party-database.test.cjs tests/multiplayer-database.test.cjs tests/game-media.test.cjs",
+    "test": "node --test tests/*.test.cjs",
     "test:party": "node tests/party-live.cjs",
     "test:party:web": "node tests/party-browser.cjs",
     "test:game": "node tests/game-live.cjs",
     "test:game:web": "node tests/game-browser.cjs",
-    "test:visual": "node tests/visual.cjs"
+    "test:visual": "node tests/visual.cjs",
+    "test:coverage": "node --enable-source-maps --test --experimental-test-coverage --test-coverage-include=\"src/infrastructure/audio/*.ts\" --test-coverage-include=\"src/application/audio/*.ts\" --test-coverage-include=\"src/application/multiplayer/photo-submission.ts\" tests/audio-*.test.cjs tests/architecture.test.cjs tests/camera-submission.test.cjs"
   },
   "private": true,
   "engines": {
