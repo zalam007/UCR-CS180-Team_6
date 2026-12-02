@@ -1,3 +1,4 @@
+import { Asset } from "expo-asset";
 import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
@@ -106,17 +107,74 @@ const enterHome = () =>
 
 export function Welcome() {
   const { height, width } = useWindowDimensions();
+
+  const [backgroundUri, setBackgroundUri] =
+    useState<string | null>(null);
+
+  const [backgroundReady, setBackgroundReady] =
+    useState(Platform.OS === "web");
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    let cancelled = false;
+
+    async function loadBackground() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (cancelled) return;
+
+        try {
+          const asset = Asset.fromModule(
+            require("../../assets/background.png")
+          );
+
+          await asset.downloadAsync();
+
+          if (!cancelled) {
+            setBackgroundUri(asset.localUri ?? asset.uri);
+            setBackgroundReady(true);
+          }
+
+          return;
+        } catch (error) {
+          if (attempt === 2) {
+            console.warn("Welcome background preload failed", error);
+          } else {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+        }
+      }
+
+      if (!cancelled) setBackgroundReady(true);
+    }
+
+    void loadBackground();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const logoWidth = Math.min(360, width - 48);
   const taglineSize = Math.min(30, (width - 48) * 0.1);
   return (
     <SafeAreaView style={st.fixedScreen}>
-      <Image
-        source={require("../../assets/background.png")}
-        style={st.screenBackground}
-        resizeMode="stretch"
-        accessible={false}
-        pointerEvents="none"
-      />
+      {backgroundReady && (
+        <Image
+          source={
+            backgroundUri
+              ? { uri: backgroundUri }
+              : require("../../assets/background.png")
+          }
+          style={st.screenBackground}
+          resizeMode="stretch"
+          accessible={false}
+          pointerEvents="none"
+          onError={() => {
+            if (backgroundUri) setBackgroundUri(null);
+          }}
+        />
+      )}
       <View
         style={[
           st.welcomeContent,
