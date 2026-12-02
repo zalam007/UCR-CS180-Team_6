@@ -3,6 +3,14 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as Crypto from "expo-crypto";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { partyClient, partyRpc, type Party } from "../party/service";
+import type { Powerup } from "../../domain/game/engine";
+
+export function playPowerup(roundId: string, powerup: Powerup): Promise<Party> {
+  return partyRpc<Party>("game_use_powerup", {
+    p_round_id: roundId,
+    p_powerup: powerup,
+  });
+}
 
 const mediaFunction =
   process.env.EXPO_PUBLIC_SUPABASE_MEDIA_FUNCTION || "game-media";

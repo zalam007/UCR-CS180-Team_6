@@ -1,4 +1,4 @@
-import type { Mode } from "../../domain/game/engine";
+import type { Mode, Difficulty } from "../../domain/game/engine";
 import { supabase } from "../supabase/client";
 import type { MatchSnapshot } from "../../domain/multiplayer/types";
 
@@ -19,6 +19,8 @@ export type Party = {
   timer: number;
   lives: number;
   rounds: number;
+  powerups: boolean;
+  difficulty: Difficulty;
   revision: number;
   expires_at: string;
   members: PartyMember[];

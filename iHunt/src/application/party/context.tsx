@@ -8,7 +8,7 @@ import React, {
 } from "react";
 import { AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { Mode } from "../../domain/game/engine";
+import type { Difficulty, Mode } from "../../domain/game/engine";
 import { supabase } from "../../infrastructure/supabase/client";
 import { ensureGuest, partyError, partyRpc, type Party } from "../../infrastructure/party/service";
 
@@ -24,6 +24,8 @@ type PartyContext = {
   leave: () => Promise<void>;
   ready: (ready: boolean) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
+  setPowerups: (enabled: boolean) => Promise<void>;
+  setDifficulty: (difficulty: Difficulty) => Promise<void>;
   retry: () => Promise<void>;
   refresh: () => Promise<void>;
   apply: (party: Party) => void;
@@ -217,6 +219,20 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
             p_timer: timer,
             p_lives: lives,
             p_rounds: rounds,
+          });
+          await refresh();
+        },
+        setPowerups: async (enabled) => {
+          await partyRpc("party_powerups", {
+            p_room_id: current.current,
+            p_enabled: enabled,
+          });
+          await refresh();
+        },
+        setDifficulty: async (difficulty) => {
+          await partyRpc("party_difficulty", {
+            p_room_id: current.current,
+            p_difficulty: difficulty,
           });
           await refresh();
         },

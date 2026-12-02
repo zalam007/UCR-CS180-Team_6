@@ -28,9 +28,12 @@ import { useGame } from "../application/game/context";
 import { useParty } from "../application/party/context";
 
 import {
+  difficultyInfo,
   isRejected,
   photos,
-  prompts,
+  powerupInfo,
+  promptFor,
+  type Difficulty,
   type Mode,
   type Player,
 } from "../domain/game/engine";
@@ -702,7 +705,9 @@ function Lobby() {
         </View>
         <Body>
           {g.timer}s per round ·{" "}
-          {g.mode === "battle" ? `${g.rounds} rounds` : `${g.maxLives} lives`}
+          {g.mode === "battle" ? `${g.rounds} rounds` : `${g.maxLives} lives`} ·{" "}
+          {g.powerups ? "powerups on" : "powerups off"} ·{" "}
+          {difficultyInfo[g.difficulty].label.toLowerCase()} prompts
         </Body>
         {editing && (
           <>
@@ -719,6 +724,7 @@ function Lobby() {
                       timer: v,
                       lives: g.maxLives,
                       rounds: g.rounds,
+                      powerups: g.powerups,
                     })
                   }
                 />
@@ -736,11 +742,54 @@ function Lobby() {
                       timer: g.timer,
                       lives: g.mode === "battle" ? g.maxLives : v,
                       rounds: g.mode === "battle" ? v : g.rounds,
+                      powerups: g.powerups,
                     })
                   }
                 />
               ))}
             </View>
+            <Label>POWERUPS</Label>
+            <View style={s.row}>
+              {[true, false].map((on) => (
+                <Button
+                  key={String(on)}
+                  title={on ? "On" : "Off"}
+                  secondary={g.powerups !== on}
+                  onPress={() =>
+                    send({
+                      type: "settings",
+                      timer: g.timer,
+                      lives: g.maxLives,
+                      rounds: g.rounds,
+                      powerups: on,
+                    })
+                  }
+                />
+              ))}
+            </View>
+            <Label>PROMPT DIFFICULTY</Label>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(["easy", "medium", "hard", "mixed"] as Difficulty[]).map(
+                (d) => (
+                  <Button
+                    key={d}
+                    title={difficultyInfo[d].label}
+                    secondary={g.difficulty !== d}
+                    onPress={() =>
+                      send({
+                        type: "settings",
+                        timer: g.timer,
+                        lives: g.maxLives,
+                        rounds: g.rounds,
+                        powerups: g.powerups,
+                        difficulty: d,
+                      })
+                    }
+                  />
+                ),
+              )}
+            </View>
+            <Note>{difficultyInfo[g.difficulty].blurb}</Note>
           </>
         )}
       </Card>
@@ -1273,7 +1322,7 @@ function GameScreen() {
   }, []);
   const me = g.players[0];
   const seconds = Math.max(0, Math.ceil((g.deadline - now) / 1000));
-  const prompt = prompts[(g.round - 1) % prompts.length];
+  const prompt = promptFor(g);
   const battle = g.mode === "battle";
   const alive = !me.departed && (me.lives > 0 || battle);
   useEffect(() => {
@@ -1482,16 +1531,52 @@ function GameScreen() {
             )}
             <Text style={{ fontFamily: F.body, color: C.muted, fontSize: 9 }}>
               {g.phase === "submission"
-                ? p.photo
-                  ? "Submitted"
-                  : p.lives === 0 && !battle
-                    ? "Spectating"
-                    : "Hunting…"
+                ? p.skipped
+                  ? "Skipping"
+                  : p.photo
+                    ? "Submitted"
+                    : p.lives === 0 && !battle
+                      ? "Spectating"
+                      : "Hunting…"
                 : ""}
             </Text>
           </View>
         ))}
       </View>
+      {g.powerups &&
+        alive &&
+        (g.phase === "submission" || g.phase === "reveal") &&
+        (me.powerups.length > 0 || me.shielded) && (
+          <View style={{ gap: 8 }}>
+            {me.shielded && <Note>Shield active this round.</Note>}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {Array.from(new Set(me.powerups)).map((pu) => {
+                const count = me.powerups.filter((x) => x === pu).length;
+                // Mirrors the engine's rules so invalid taps are disabled up front.
+                const phaseOk =
+                  g.phase === "submission" ||
+                  (g.phase === "reveal" &&
+                    (pu === "shield" || pu === "extraLife"));
+                const disabled =
+                  !phaseOk ||
+                  (pu === "skipRound" && (!!me.photo || !!me.skipped)) ||
+                  (pu === "shield" && !!me.shielded) ||
+                  (pu === "extraLife" && me.lives >= g.maxLives);
+                return (
+                  <Button
+                    key={pu}
+                    secondary
+                    title={`${powerupInfo[pu].label}${count > 1 ? ` ×${count}` : ""}`}
+                    disabled={disabled}
+                    onPress={() =>
+                      send({ type: "powerup", id: me.id, powerup: pu })
+                    }
+                  />
+                );
+              })}
+            </View>
+          </View>
+        )}
       {!connected && (
         <Card>
           <Label>Reconnecting…</Label>
@@ -1514,8 +1599,13 @@ function GameScreen() {
                 <Body center>
                   Photo submitted. Waiting for{" "}
                   {
-                    g.players.filter((p) => !p.photo && (battle || p.lives > 0))
-                      .length
+                    g.players.filter(
+                      (p) =>
+                        !p.photo &&
+                        !p.skipped &&
+                        !p.departed &&
+                        (battle || p.lives > 0),
+                    ).length
                   }{" "}
                   players.
                 </Body>
@@ -1528,6 +1618,12 @@ function GameScreen() {
                 <Body>
                   You’re out of lives. Stick around and cheer on the crew.
                 </Body>
+              </View>
+            ) : me.skipped ? (
+              <View style={{ padding: 24, gap: 12 }}>
+                <Icon name="eye" size={36} />
+                <Title small>Sitting this one out.</Title>
+                <Body>Skip Round used. You won’t lose a life this round.</Body>
               </View>
             ) : selected ? (
               <Photo uri={selected} height={260} />
@@ -1555,7 +1651,7 @@ function GameScreen() {
               </View>
             )}
           </Card>
-          {!me.photo && alive && (
+          {!me.photo && alive && !me.skipped && (
             <>
               {selected ? (
                 <>
@@ -1730,7 +1826,9 @@ function GameScreen() {
                   <>
                     <Note>
                       {!p.photo
-                        ? "Missed · loses one life"
+                        ? p.skipped
+                          ? "Skipped · no life lost"
+                          : "Missed · loses one life"
                         : Object.keys(g.judgments[p.id] ?? {}).length
                           ? `${Object.values(g.judgments[p.id]).filter(Boolean).length} accepted · ${Object.values(g.judgments[p.id]).filter((v) => !v).length} rejected`
                           : "Counts unless most players reject it"}
@@ -1813,13 +1911,19 @@ function GameScreen() {
                     <Note>
                       {battle
                         ? `${Object.values(g.votes).filter((id) => id === p.id).length} votes this round`
-                        : !p.photo
-                          ? "Missed · −1 life"
-                          : isRejected(g, p)
-                            ? "Rejected · −1 life"
-                            : p.review === "unavailable"
-                              ? "Review unavailable · life preserved"
-                              : "Accepted · life preserved"}
+                        : p.skipped
+                          ? "Skipped · life preserved"
+                          : !p.photo
+                            ? p.shielded
+                              ? "Missed · shield blocked the loss"
+                              : "Missed · −1 life"
+                            : isRejected(g, p)
+                              ? p.shielded
+                                ? "Rejected · shield blocked the loss"
+                                : "Rejected · −1 life"
+                              : p.review === "unavailable"
+                                ? "Review unavailable · life preserved"
+                                : "Accepted · life preserved"}
                     </Note>
                   </View>
                 </View>
