@@ -615,8 +615,8 @@ function Auth({ signup = false }: { signup?: boolean }) {
       >
         <Text style={st.bold}>{show ? "Hide" : "Show"} password</Text>
       </Pressable>
-      {error && <Note error>{error}</Note>}
-      {notice && <Note>{notice}</Note>}
+      {!!error && <Note error>{error}</Note>}
+      {!!notice && <Note>{notice}</Note>}
       <Button
         title={signup ? "Create account" : "Log in"}
         loading={busy}
@@ -686,7 +686,7 @@ function Reset() {
         loading={busy}
         onPress={() => void submit()}
       />
-      {error && <Note error>{error}</Note>}
+      {!!error && <Note error>{error}</Note>}
       {done && (
         <Note>
           If an account exists for that email, Supabase sent a password-reset
@@ -749,7 +749,7 @@ function Profile() {
         loading={busy}
         onPress={() => void logout()}
       />
-      {error && <Note error>{error}</Note>}
+      {!!error && <Note error>{error}</Note>}
     </Shell>
   );
 }
