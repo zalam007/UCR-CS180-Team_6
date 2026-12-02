@@ -1030,7 +1030,14 @@ function Profile() {
 }
 function Settings() {
   const { haptics, setHaptics } = useGame();
-  const { musicEnabled, toggleMusic, volume, setVolume } = useGameAudio();
+  const {
+    musicEnabled,
+    toggleMusic,
+    volume,
+    setVolume,
+    effectsEnabled,
+    toggleEffects,
+  } = useGameAudio();
   const { user } = useAuth();
   return (
     <Shell title="Settings">
@@ -1105,6 +1112,21 @@ function Settings() {
 
         <Body>Music changes automatically for each game mode.</Body>
       </Card>
+      <Card>
+        <Label>SOUND EFFECTS</Label>
+
+        <View style={s.spread}>
+          <Text style={st.bold}>Game sound effects</Text>
+          <Switch
+            accessibilityLabel="Game sound effects"
+            value={effectsEnabled}
+            onValueChange={toggleEffects}
+            trackColor={{ true: C.leaf }}
+          />
+        </View>
+
+      </Card>
+
       <Card>
         <Label>ACCOUNT</Label>
         {user && !(user as { is_anonymous?: boolean }).is_anonymous ? (
