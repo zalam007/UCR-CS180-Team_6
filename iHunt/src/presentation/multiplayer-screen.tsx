@@ -1,3 +1,6 @@
+import { useGameMusic } from "../application/audio/use-game-music";
+import { useGameSounds } from "../application/audio/use-game-sounds";
+import { useGameAudio } from "../application/audio/context";
 import React, { useEffect, useRef, useState } from "react";
 import { Image, Modal, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,6 +36,7 @@ const lobby = () =>
 
 export default function MultiplayerScreen() {
   const { party, error, connection, retry } = useParty();
+  useGameMusic(party?.match?.mode);
   if (party?.status === "lobby" && !party.match) {
     return (
       <Redirect href={{ pathname: "/[page]", params: { page: "party" } }} />
@@ -79,6 +83,7 @@ export default function MultiplayerScreen() {
 
 function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const { userId, apply, refresh, leave, connection } = useParty();
+  const { playEffect } = useGameAudio();
   const round = match.round;
   const [now, setNow] = useState(Date.now);
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
@@ -106,6 +111,8 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const eligible =
     !!me && !me.forfeited && (match.mode === "battle" || me.lives > 0);
   const finished = match.status !== "active";
+  useGameSounds(match, userId, seconds);
+
   const mediaExpired =
     !!match.media_expires_at &&
     now + offset >= Date.parse(match.media_expires_at);
@@ -228,6 +235,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
         );
 
         apply(result);
+        void playEffect("submit");
         setPhoto(null);
         ticket.current = null;
       });
