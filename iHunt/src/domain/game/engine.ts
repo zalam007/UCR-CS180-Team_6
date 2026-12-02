@@ -141,13 +141,7 @@ export function promptFor(g: Pick<Game, "difficulty" | "round">): string {
   const list = promptTiers[promptTier(g.difficulty, g.round)];
   return list[(g.round - 1) % list.length];
 }
-export const photos = [
-  "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?w=700&q=85",
-  "https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=700&q=85",
-  "https://images.unsplash.com/photo-1501004318641-b39e6451bec6?w=700&q=85",
-  "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=700&q=85",
-];
-export function createGame(mode: Mode, name = "Zami", guest = false): Game {
+export function createGame(mode: Mode, name = "Guest"): Game {
   return {
     mode,
     phase: "lobby",
@@ -156,16 +150,16 @@ export function createGame(mode: Mode, name = "Zami", guest = false): Game {
     maxLives: 3,
     rounds: 5,
     deadline: 0,
-    code: "JNGLE6",
-    host: guest ? "1" : "0",
+    code: "",
+    host: "0",
     applied: false,
     powerups: false,
     difficulty: "mixed",
     votes: {},
     judgments: {},
-    players: ["You", "Stephen", "Edward", "Joshua"].map((n, i) => ({
+    players: [name].map((n, i) => ({
       id: String(i),
-      name: i ? n : name,
+      name: n,
       color: ["#FFD85A", "#BDD9F2", "#FFBA95", "#C5D6B1"][i],
       lives: 3,
       score: 0,
@@ -199,8 +193,7 @@ export type Action =
     };
 
 // A photo is rejected only when more reviewers reject than accept.
-// Ties and no judgments mean accepted. If nobody judged, fall back to the
-// scripted review used by the solo demo's simulated players.
+// Ties mean accepted. With no judgments, use the recorded review.
 export function isRejected(g: Game, p: Player): boolean {
   const votes = Object.entries(g.judgments[p.id] ?? {})
     .filter(([reviewer]) => !g.players.find((q) => q.id === reviewer)?.departed)
