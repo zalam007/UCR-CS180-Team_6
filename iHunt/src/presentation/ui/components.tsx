@@ -1,3 +1,4 @@
+import { useGameAudio } from "../../application/audio/context";
 import React from "react";
 import {
   ActivityIndicator,
@@ -48,13 +49,17 @@ export function Button({
   loading?: boolean;
   icon?: IconName;
 }) {
+  const { playEffect } = useGameAudio();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: disabled || loading }}
       disabled={disabled || loading}
-      onPress={onPress}
+      onPress={() => {
+        void playEffect("click");
+        onPress();
+      }}
       style={({ pressed }) => [
         s.button,
         secondary && s.secondary,
@@ -83,11 +88,15 @@ export function IconButton({
   onPress: () => void;
   label: string;
 }) {
+  const { playEffect } = useGameAudio();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={onPress}
+      onPress={() => {
+        void playEffect("click");
+        onPress();
+      }}
       style={s.iconButton}
     >
       <Icon name={name} />

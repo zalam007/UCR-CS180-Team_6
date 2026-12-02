@@ -1,3 +1,5 @@
+import { Asset } from "expo-asset";
+import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -105,17 +107,74 @@ const enterHome = () =>
 
 export function Welcome() {
   const { height, width } = useWindowDimensions();
+
+  const [backgroundUri, setBackgroundUri] =
+    useState<string | null>(null);
+
+  const [backgroundReady, setBackgroundReady] =
+    useState(Platform.OS === "web");
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    let cancelled = false;
+
+    async function loadBackground() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (cancelled) return;
+
+        try {
+          const asset = Asset.fromModule(
+            require("../../assets/background.png")
+          );
+
+          await asset.downloadAsync();
+
+          if (!cancelled) {
+            setBackgroundUri(asset.localUri ?? asset.uri);
+            setBackgroundReady(true);
+          }
+
+          return;
+        } catch (error) {
+          if (attempt === 2) {
+            console.warn("Welcome background preload failed", error);
+          } else {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+        }
+      }
+
+      if (!cancelled) setBackgroundReady(true);
+    }
+
+    void loadBackground();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const logoWidth = Math.min(360, width - 48);
   const taglineSize = Math.min(30, (width - 48) * 0.1);
   return (
     <SafeAreaView style={st.fixedScreen}>
-      <Image
-        source={require("../../assets/background.png")}
-        style={st.screenBackground}
-        resizeMode="stretch"
-        accessible={false}
-        pointerEvents="none"
-      />
+      {backgroundReady && (
+        <Image
+          source={
+            backgroundUri
+              ? { uri: backgroundUri }
+              : require("../../assets/background.png")
+          }
+          style={st.screenBackground}
+          resizeMode="stretch"
+          accessible={false}
+          pointerEvents="none"
+          onError={() => {
+            if (backgroundUri) setBackgroundUri(null);
+          }}
+        />
+      )}
       <View
         style={[
           st.welcomeContent,
@@ -280,13 +339,7 @@ const sampleInvite: { playerCount: number; status: "lobby" | "playing" } = {
 };
 
 export function Home() {
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode("home");
-    }, [setMusicMode])
-  );
+  useGameMusic();
 
   const { create } = useGame();
   const { party } = useParty();
@@ -391,17 +444,7 @@ export function Home() {
 }
 function ModeDetails() {
   const { mode } = useLocalSearchParams<{ mode: Mode }>();
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode(
-        mode === "album" ? "album" :
-        mode === "live" ? "hunt" :
-        "home"
-      );
-    }, [mode, setMusicMode])
-  );
+  useGameMusic(mode);
   const m = modes.find((x) => x.id === mode) || modes[0];
   const { create } = useGame();
   const party = useParty();
@@ -1045,7 +1088,16 @@ function Profile() {
 }
 function Settings() {
   const { haptics, setHaptics } = useGame();
-  const { musicEnabled, toggleMusic, volume, setVolume } = useGameAudio();
+  const {
+    musicEnabled,
+    toggleMusic,
+    volume,
+    setVolume,
+    effectsEnabled,
+    effectsVolume,
+    toggleEffects,
+    setEffectsVolume,
+  } = useGameAudio();
   const { user } = useAuth();
   return (
     <Shell title="Settings">
@@ -1120,6 +1172,71 @@ function Settings() {
 
         <Body>Music changes automatically for each game mode.</Body>
       </Card>
+      <Card>
+        <Label>SOUND EFFECTS</Label>
+
+        <View style={s.spread}>
+          <Text style={st.bold}>Game sound effects</Text>
+          <Switch
+            accessibilityLabel="Game sound effects"
+            value={effectsEnabled}
+            onValueChange={toggleEffects}
+            trackColor={{ true: C.leaf }}
+          />
+        </View>
+
+        <Body>
+          Sound effects volume: {Math.round(effectsVolume * 100)}%
+        </Body>
+
+        <View style={[s.row, { gap: 12 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Decrease sound effects volume"
+            onPress={() =>
+              setEffectsVolume(
+                Math.round((effectsVolume - 0.1) * 10) / 10
+              )
+            }
+            style={{
+              backgroundColor: C.cream,
+              borderRadius: 12,
+              padding: 14,
+              minWidth: 60,
+              alignItems: "center",
+            }}
+          >
+            <Text style={st.bold}>−</Text>
+          </Pressable>
+
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Text style={st.bold}>
+              {Math.round(effectsVolume * 100)}%
+            </Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Increase sound effects volume"
+            onPress={() =>
+              setEffectsVolume(
+                Math.round((effectsVolume + 0.1) * 10) / 10
+              )
+            }
+            style={{
+              backgroundColor: C.cream,
+              borderRadius: 12,
+              padding: 14,
+              minWidth: 60,
+              alignItems: "center",
+            }}
+          >
+            <Text style={st.bold}>+</Text>
+          </Pressable>
+        </View>
+
+      </Card>
+
       <Card>
         <Label>ACCOUNT</Label>
         {user && !(user as { is_anonymous?: boolean }).is_anonymous ? (
@@ -1795,17 +1912,7 @@ function GameScreen() {
 }
 function GameRound() {
   const { game } = useGame();
-  const { setMode: setMusicMode } = useGameAudio();
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setMusicMode(
-        game.mode === "album" ? "album" :
-        game.mode === "live" ? "hunt" :
-        "home"
-      );
-    }, [game.mode, setMusicMode])
-  );
+  useGameMusic(game.mode);
   return <GameScreen key={game.round} />;
 }
 export function Screens({ screen }: { screen: string }) {
@@ -1847,9 +1954,8 @@ export function Screens({ screen }: { screen: string }) {
 const st = StyleSheet.create({
   screenBackground: {
     ...StyleSheet.absoluteFill,
-    ...(Platform.OS === "web"
-      ? { width: "100%", height: "100%" }
-      : {}),
+    width: "100%",
+    height: "100%",
   },
   fixedScreen: {
     flex: 1,
