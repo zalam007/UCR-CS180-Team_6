@@ -1,4 +1,4 @@
-﻿const { test } = require("node:test");
+const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const ts = require("typescript");
 const fs = require("fs");
@@ -8,7 +8,24 @@ const code = ts.transpileModule(fs.readFileSync("src/domain/game/engine.ts", "ut
 }).outputText;
 const m = { exports: {} };
 vm.runInNewContext(code, { module: m, exports: m.exports, Date, Math });
-const { createGame, reduceGame } = m.exports;
+const { createGame: createBaseGame, reduceGame } = m.exports;
+// Multiplayer mechanics use an explicit roster supplied by the test.
+function createGame(mode) {
+  const game = createBaseGame(mode);
+  return {
+    ...game,
+    players: Array.from({ length: 4 }, (_, i) => ({
+      ...game.players[0], id: String(i), name: `Player ${i + 1}`, powerups: [],
+    })),
+  };
+}
+test("base game starts with only Guest and no placeholder room code", () => {
+  const game = createBaseGame("album");
+  assert.equal(game.players.length, 1);
+  assert.equal(game.players[0].name, "Guest");
+  assert.equal(game.code, "");
+  assert.equal(game.phase, "lobby");
+});
 const move = (g, a, n = 1000) => reduceGame(g, a, n);
 const setup = (mode = "album") => move(createGame(mode), { type: "start" });
 test("submissions lock and deadlines reject late photos", () => {

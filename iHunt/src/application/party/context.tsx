@@ -9,6 +9,7 @@ import React, {
 import { AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Difficulty, Mode } from "../../domain/game/engine";
+import { useAuth } from "../../auth/context";
 import { supabase } from "../../infrastructure/supabase/client";
 import { ensureGuest, partyError, partyRpc, type Party } from "../../infrastructure/party/service";
 
@@ -34,14 +35,29 @@ const Context = createContext<PartyContext | null>(null);
 const nameKey = "ihunt.party.displayName";
 
 export function PartyProvider({ children }: { children: React.ReactNode }) {
+  const { user, loading: authLoading } = useAuth();
   const [party, setParty] = useState<Party | null>(null);
   const current = useRef<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
-  const [name, updateName] = useState("");
+  const [name, updateName] = useState("Guest");
   const [connection, setConnection] =
     useState<PartyContext["connection"]>("connecting");
   const [error, setError] = useState("");
   const mounted = useRef(true);
+
+  const displayName = user?.user_metadata?.display_name;
+  useEffect(() => {
+    if (authLoading) return;
+    let cancelled = false;
+    void AsyncStorage.getItem(nameKey).then((saved) => {
+      if (cancelled) return;
+      const accountName = typeof displayName === "string" ? displayName.trim() : "";
+      updateName(accountName || saved?.trim() || "Guest");
+    }).catch(() => {
+      if (!cancelled) updateName("Guest");
+    });
+    return () => { cancelled = true; };
+  }, [authLoading, displayName]);
 
   const attach = useCallback((snapshot: Party | null) => {
     if (!snapshot) setConnection("live");
@@ -70,9 +86,6 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
       const id = await ensureGuest();
       if (!mounted.current) return;
       setUserId(id);
-      const saved = await AsyncStorage.getItem(nameKey);
-      if (!mounted.current) return;
-      updateName((old) => old || saved || `Explorer ${id.slice(0, 4)}`);
       const snapshot = await partyRpc<Party | null>("party_current");
       if (!mounted.current) return;
       attach(snapshot);
