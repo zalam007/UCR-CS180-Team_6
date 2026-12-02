@@ -4,7 +4,12 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { useAudioPlayer, setAudioModeAsync } from "expo-audio";
+import {
+  useMusicPlayers,
+  configureAudio,
+  configurePlayer,
+  manageMusicPlayback,
+} from "../../infrastructure/audio/player";
 
 export type MusicMode = "home" | "album" | "hunt";
 
@@ -24,64 +29,29 @@ export function AudioProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const homePlayer = useAudioPlayer(
-    require("../../../assets/audio/home.mp3")
-  );
-  const albumPlayer = useAudioPlayer(
-    require("../../../assets/audio/album.mp3")
-  );
-  const huntPlayer = useAudioPlayer(
-    require("../../../assets/audio/hunt.mp3")
-  );
+  const { home, album, hunt } = useMusicPlayers();
 
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [volume, setVolumeState] = useState(0.3);
   const [mode, setMode] = useState<MusicMode>("home");
 
   useEffect(() => {
-    setAudioModeAsync({
-      playsInSilentMode: true,
-    }).catch(console.warn);
+    configureAudio().catch(console.warn);
   }, []);
 
-  // Configure all three tracks to loop.
   useEffect(() => {
-    homePlayer.loop = true;
-    albumPlayer.loop = true;
-    huntPlayer.loop = true;
-  }, [homePlayer, albumPlayer, huntPlayer]);
+    configurePlayer(home, true, volume);
+    configurePlayer(album, true, volume);
+    configurePlayer(hunt, true, volume);
+  }, [home, album, hunt, volume]);
 
-  // Changing volume should not restart playback.
   useEffect(() => {
-    homePlayer.volume = volume;
-    albumPlayer.volume = volume;
-    huntPlayer.volume = volume;
-  }, [volume, homePlayer, albumPlayer, huntPlayer]);
-
-  // Only start or stop audio when the selected track or mute changes.
-  useEffect(() => {
-    const players = {
-      home: homePlayer,
-      album: albumPlayer,
-      hunt: huntPlayer,
-    };
-
-    for (const [name, player] of Object.entries(players)) {
-      const shouldPlay = musicEnabled && name === mode;
-
-      if (shouldPlay && !player.playing) {
-        player.play();
-      } else if (!shouldPlay && player.playing) {
-        player.pause();
-      }
-    }
-  }, [
-    musicEnabled,
-    mode,
-    homePlayer,
-    albumPlayer,
-    huntPlayer,
-  ]);
+    return manageMusicPlayback(
+      { home, album, hunt },
+      mode,
+      musicEnabled
+    );
+  }, [musicEnabled, mode, home, album, hunt]);
 
   function toggleMusic() {
     setMusicEnabled((current) => !current);
