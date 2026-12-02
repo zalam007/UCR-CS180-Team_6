@@ -692,7 +692,6 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     </>
   );
 }
-}
 
 function GameChat({
   roomId,
