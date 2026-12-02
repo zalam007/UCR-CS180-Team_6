@@ -1954,9 +1954,8 @@ export function Screens({ screen }: { screen: string }) {
 const st = StyleSheet.create({
   screenBackground: {
     ...StyleSheet.absoluteFill,
-    ...(Platform.OS === "web"
-      ? { width: "100%", height: "100%" }
-      : {}),
+    width: "100%",
+    height: "100%",
   },
   fixedScreen: {
     flex: 1,
