@@ -1,3 +1,7 @@
+import {
+  loadAudioPreferences,
+  saveAudioPreferences,
+} from "../../infrastructure/audio/preferences";
 import React, {
   createContext,
   useCallback,
@@ -63,6 +67,51 @@ export function AudioProvider({
   const [effectsEnabled, setEffectsEnabled] = useState(true);
   const [effectsVolume, setEffectsVolumeState] = useState(0.7);
 
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    loadAudioPreferences()
+      .then((saved) => {
+        if (cancelled || !saved) return;
+
+        setMusicEnabled(saved.musicEnabled);
+        setVolumeState(saved.volume);
+        setEffectsEnabled(saved.effectsEnabled);
+        setEffectsVolumeState(saved.effectsVolume);
+      })
+      .catch((error) => {
+        console.warn("Could not load audio preferences", error);
+      })
+      .finally(() => {
+        if (!cancelled) setPreferencesLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!preferencesLoaded) return;
+
+    saveAudioPreferences({
+      musicEnabled,
+      volume,
+      effectsEnabled,
+      effectsVolume,
+    }).catch((error) => {
+      console.warn("Could not save audio preferences", error);
+    });
+  }, [
+    preferencesLoaded,
+    musicEnabled,
+    volume,
+    effectsEnabled,
+    effectsVolume,
+  ]);
+
   useEffect(() => {
     configureAudio().catch(console.warn);
   }, []);
@@ -77,9 +126,9 @@ export function AudioProvider({
     return manageMusicPlayback(
       { home, album, hunt },
       mode,
-      musicEnabled
+      preferencesLoaded && musicEnabled
     );
-  }, [musicEnabled, mode, home, album, hunt]);
+  }, [preferencesLoaded, musicEnabled, mode, home, album, hunt]);
 
   const playEffect = useCallback(
     async (effect: SoundEffect) => {
