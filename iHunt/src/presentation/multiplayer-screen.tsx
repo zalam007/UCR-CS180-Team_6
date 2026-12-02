@@ -1,5 +1,16 @@
+import { useGameMusic } from "../application/audio/use-game-music";
+import { useGameSounds } from "../application/audio/use-game-sounds";
+import { useGameAudio } from "../application/audio/context";
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Modal, Platform, ScrollView, Text, View } from "react-native";
+import {
+  Image,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect, router } from "expo-router";
 import * as Picker from "expo-image-picker";
@@ -26,6 +37,13 @@ import {
 
 import { submitGamePhoto } from "../application/multiplayer/photo-submission";
 import type { MatchSnapshot } from "../domain/multiplayer/types";
+import {
+  CHAT_MAX_LENGTH,
+  loadChatMessages,
+  sendChatMessage,
+  subscribeToChat,
+  type ChatMessage,
+} from "../infrastructure/chat/service";
 
 const home = () =>
   router.replace({ pathname: "/[page]", params: { page: "home" } });
@@ -34,6 +52,7 @@ const lobby = () =>
 
 export default function MultiplayerScreen() {
   const { party, error, connection, retry } = useParty();
+  useGameMusic(party?.match?.mode);
   if (party?.status === "lobby" && !party.match) {
     return (
       <Redirect href={{ pathname: "/[page]", params: { page: "party" } }} />
@@ -80,6 +99,7 @@ export default function MultiplayerScreen() {
 
 function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const { userId, apply, refresh, leave, connection } = useParty();
+  const { playEffect } = useGameAudio();
   const round = match.round;
   const [now, setNow] = useState(Date.now);
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
@@ -107,6 +127,8 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const eligible =
     !!me && !me.forfeited && (match.mode === "battle" || me.lives > 0);
   const finished = match.status !== "active";
+  useGameSounds(match, userId, seconds);
+
   const mediaExpired =
     !!match.media_expires_at &&
     now + offset >= Date.parse(match.media_expires_at);
@@ -229,6 +251,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
         );
 
         apply(result);
+        void playEffect("submit");
         setPhoto(null);
         ticket.current = null;
       });
@@ -554,6 +577,9 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
           ))}
         </Card>
       )}
+      {!finished && (
+        <GameChat roomId={party.id} matchId={match.id} userId={userId} />
+      )}
       <Card>
         <Label>{match.mode === "battle" ? "SCOREBOARD" : "LIVES"}</Label>
         {match.players.map((player) => (
@@ -664,5 +690,165 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
         </View>
       </Modal>
     </>
+  );
+}
+}
+
+function GameChat({
+  roomId,
+  matchId,
+  userId,
+}: {
+  roomId: string;
+  matchId: string;
+  userId: string | null;
+}) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadChatMessages(matchId)
+      .then((loaded) => {
+        if (!cancelled) setMessages(loaded);
+      })
+      .catch((reason) => {
+        if (!cancelled) setError(partyError(reason));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = subscribeToChat(
+        matchId,
+        (message) => {
+          if (cancelled) return;
+          setMessages((current) => {
+            if (current.some((item) => item.id === message.id)) return current;
+            return [...current, message]
+              .sort((a, b) =>
+                `${a.created_at}-${a.id}`.localeCompare(
+                  `${b.created_at}-${b.id}`,
+                ),
+              )
+              .slice(-50);
+          });
+        },
+        (reason) => {
+          if (!cancelled) setError(partyError(reason));
+        },
+      );
+    } catch (reason) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) setError(partyError(reason));
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [matchId]);
+
+  async function send() {
+    if (!draft.trim() || sending) return;
+
+    setSending(true);
+    setError("");
+    try {
+      const message = await sendChatMessage(roomId, matchId, draft);
+      setMessages((current) =>
+        current.some((item) => item.id === message.id)
+          ? current
+          : [...current, message].slice(-50),
+      );
+      setDraft("");
+    } catch (reason) {
+      setError(partyError(reason));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <Card>
+      <View style={s.spread}>
+        <Label>GAME CHAT</Label>
+        <Body>{draft.length}/{CHAT_MAX_LENGTH}</Body>
+      </View>
+      <ScrollView
+        accessibilityLabel="Chat messages"
+        nestedScrollEnabled
+        style={{ maxHeight: 190 }}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {loading ? (
+          <Body>Loading chat…</Body>
+        ) : messages.length === 0 ? (
+          <Body>Say hello to your crew.</Body>
+        ) : (
+          messages.map((message) => {
+            const mine = message.user_id === userId;
+            return (
+              <View
+                key={message.id}
+                style={{
+                  alignSelf: mine ? "flex-end" : "flex-start",
+                  maxWidth: "88%",
+                  backgroundColor: mine ? C.green : C.pale,
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                }}
+              >
+                <Text
+                  style={{
+                    color: mine ? C.yellow : C.green,
+                    fontFamily: F.bold,
+                    fontSize: 12,
+                  }}
+                >
+                  {message.display_name}
+                </Text>
+                <Text
+                  style={{
+                    color: mine ? C.cream : C.green,
+                    fontFamily: F.body,
+                    fontSize: 14,
+                    lineHeight: 20,
+                  }}
+                >
+                  {message.body}
+                </Text>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+      <TextInput
+        accessibilityLabel="Chat message"
+        value={draft}
+        onChangeText={setDraft}
+        onSubmitEditing={() => void send()}
+        placeholder="Type a message..."
+        placeholderTextColor={C.muted}
+        maxLength={CHAT_MAX_LENGTH}
+        returnKeyType="send"
+        style={s.input}
+      />
+      {!!error && <Body>{error}</Body>}
+      <Button
+        title="Send message"
+        loading={sending}
+        disabled={!draft.trim() || sending}
+        onPress={() => void send()}
+      />
+    </Card>
   );
 }

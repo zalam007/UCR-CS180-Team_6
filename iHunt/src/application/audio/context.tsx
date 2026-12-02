@@ -1,12 +1,34 @@
+import {
+  loadAudioPreferences,
+  saveAudioPreferences,
+} from "../../infrastructure/audio/preferences";
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
 } from "react";
-import { useAudioPlayer, setAudioModeAsync } from "expo-audio";
+
+import {
+  useMusicPlayers,
+  useEffectPlayers,
+  configureAudio,
+  configurePlayer,
+  setPlayback,
+  replaySound,
+  manageMusicPlayback,
+} from "../../infrastructure/audio/player";
 
 export type MusicMode = "home" | "album" | "hunt";
+
+export type SoundEffect =
+  | "click"
+  | "countdown"
+  | "damage"
+  | "defeat"
+  | "submit"
+  | "victory";
 
 type AudioContextValue = {
   musicEnabled: boolean;
@@ -15,6 +37,11 @@ type AudioContextValue = {
   setMode: (mode: MusicMode) => void;
   setVolume: (volume: number) => void;
   toggleMusic: () => void;
+  effectsEnabled: boolean;
+  effectsVolume: number;
+  toggleEffects: () => void;
+  setEffectsVolume: (volume: number) => void;
+  playEffect: (effect: SoundEffect) => Promise<void>;
 };
 
 const AudioContext = createContext<AudioContextValue | null>(null);
@@ -24,71 +51,165 @@ export function AudioProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const homePlayer = useAudioPlayer(
-    require("../../../assets/audio/home.mp3")
-  );
-  const albumPlayer = useAudioPlayer(
-    require("../../../assets/audio/album.mp3")
-  );
-  const huntPlayer = useAudioPlayer(
-    require("../../../assets/audio/hunt.mp3")
-  );
+  const { home, album, hunt } = useMusicPlayers();
+
+  const {
+    click,
+    countdown,
+    damage,
+    defeat,
+    submit,
+    victory,
+  } = useEffectPlayers();
 
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [volume, setVolumeState] = useState(0.3);
   const [mode, setMode] = useState<MusicMode>("home");
 
+  const [effectsEnabled, setEffectsEnabled] = useState(true);
+  const [effectsVolume, setEffectsVolumeState] = useState(0.7);
+
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+
   useEffect(() => {
-    setAudioModeAsync({
-      playsInSilentMode: true,
-    }).catch(console.warn);
+    let cancelled = false;
+
+    loadAudioPreferences()
+      .then((saved) => {
+        if (cancelled || !saved) return;
+
+        setMusicEnabled(saved.musicEnabled);
+        setVolumeState(saved.volume);
+        setEffectsEnabled(saved.effectsEnabled);
+        setEffectsVolumeState(saved.effectsVolume);
+      })
+      .catch((error) => {
+        console.warn("Could not load audio preferences", error);
+      })
+      .finally(() => {
+        if (!cancelled) setPreferencesLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Configure all three tracks to loop.
   useEffect(() => {
-    homePlayer.loop = true;
-    albumPlayer.loop = true;
-    huntPlayer.loop = true;
-  }, [homePlayer, albumPlayer, huntPlayer]);
+    if (!preferencesLoaded) return;
 
-  // Changing volume should not restart playback.
+    saveAudioPreferences({
+      musicEnabled,
+      volume,
+      effectsEnabled,
+      effectsVolume,
+    }).catch((error) => {
+      console.warn("Could not save audio preferences", error);
+    });
+  }, [
+    preferencesLoaded,
+    musicEnabled,
+    volume,
+    effectsEnabled,
+    effectsVolume,
+  ]);
+
   useEffect(() => {
-    homePlayer.volume = volume;
-    albumPlayer.volume = volume;
-    huntPlayer.volume = volume;
-  }, [volume, homePlayer, albumPlayer, huntPlayer]);
+    configureAudio().catch(console.warn);
+  }, []);
 
-  // Only start or stop audio when the selected track or mute changes.
   useEffect(() => {
-    const players = {
-      home: homePlayer,
-      album: albumPlayer,
-      hunt: huntPlayer,
-    };
+    configurePlayer(home, true, volume);
+    configurePlayer(album, true, volume);
+    configurePlayer(hunt, true, volume);
+  }, [home, album, hunt, volume]);
 
-    for (const [name, player] of Object.entries(players)) {
-      const shouldPlay = musicEnabled && name === mode;
+  useEffect(() => {
+    return manageMusicPlayback(
+      { home, album, hunt },
+      mode,
+      preferencesLoaded && musicEnabled
+    );
+  }, [preferencesLoaded, musicEnabled, mode, home, album, hunt]);
 
-      if (shouldPlay && !player.playing) {
-        player.play();
-      } else if (!shouldPlay && player.playing) {
-        player.pause();
+  useEffect(() => {
+    const players = [
+      click,
+      countdown,
+      damage,
+      defeat,
+      submit,
+      victory,
+    ];
+
+    for (const player of players) {
+      configurePlayer(
+        player,
+        false,
+        effectsEnabled ? effectsVolume : 0
+      );
+
+      if (!effectsEnabled) {
+        setPlayback(player, false);
       }
     }
   }, [
-    musicEnabled,
-    mode,
-    homePlayer,
-    albumPlayer,
-    huntPlayer,
+    effectsEnabled,
+    effectsVolume,
+    click,
+    countdown,
+    damage,
+    defeat,
+    submit,
+    victory,
   ]);
+
+
+  const playEffect = useCallback(
+    async (effect: SoundEffect) => {
+      if (!effectsEnabled || effectsVolume === 0) return;
+
+      const players = {
+        click,
+        countdown,
+        damage,
+        defeat,
+        submit,
+        victory,
+      };
+
+      try {
+        await replaySound(players[effect], effectsVolume);
+      } catch (error) {
+        console.warn("Sound effect playback failed:", effect, error);
+      }
+    },
+    [
+      effectsEnabled,
+      effectsVolume,
+      click,
+      countdown,
+      damage,
+      defeat,
+      submit,
+      victory,
+    ]
+  );
 
   function toggleMusic() {
     setMusicEnabled((current) => !current);
   }
 
+  function toggleEffects() {
+    setEffectsEnabled((current) => !current);
+  }
+
   function setVolume(nextVolume: number) {
     setVolumeState(Math.max(0, Math.min(1, nextVolume)));
+  }
+
+  function setEffectsVolume(nextVolume: number) {
+    setEffectsVolumeState(Math.max(0, Math.min(1, nextVolume)));
   }
 
   return (
@@ -100,6 +221,11 @@ export function AudioProvider({
         setMode,
         setVolume,
         toggleMusic,
+        effectsEnabled,
+        effectsVolume,
+        toggleEffects,
+        setEffectsVolume,
+        playEffect,
       }}
     >
       {children}
