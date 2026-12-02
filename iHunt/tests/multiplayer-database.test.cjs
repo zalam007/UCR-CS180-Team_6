@@ -27,6 +27,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       "20261104000100_party_lobbies.sql",
       "20261104000200_multiplayer_games.sql",
       "20261118000100_ai_photo_challenges.sql",
+      "20261202000100_game_chat.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
@@ -394,6 +395,60 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
         state = await advance(users[1], state);
         assert.equal(state.match.outcome, "draw");
         assert.deepEqual(state.match.winners, []);
+        await as(users[0], "public.party_leave($1)", [state.id]);
+        await as(users[1], "public.party_leave($1)", [state.id]);
+      },
+    );
+    await t.test(
+      "active players can send chat, members can read it, and outsiders cannot",
+      async () => {
+        state = await start(await makeRoom("album"));
+        const body = await as(
+          users[0],
+          "(public.game_chat_send($1,$2,$3)).body",
+          [state.id, state.match.id, "  Hello crew  "],
+        );
+        const author = await as(
+          users[0],
+          "(public.game_chat_send($1,$2,$3)).display_name",
+          [state.id, state.match.id, "Second message"],
+        );
+        assert.equal(body, "Hello crew");
+        assert.equal(author, "Host");
+        assert.equal(
+          await as(
+            users[1],
+            "(select count(*) from public.game_chat_messages where match_id=$1)",
+            [state.match.id],
+          ),
+          2,
+        );
+        assert.equal(
+          await as(
+            users[2],
+            "(select count(*) from public.game_chat_messages where match_id=$1)",
+            [state.match.id],
+          ),
+          0,
+        );
+        await assert.rejects(
+          as(users[2], "public.game_chat_send($1,$2,$3)", [
+            state.id,
+            state.match.id,
+            "Intruder message",
+          ]),
+          /Join this room/,
+        );
+        await assert.rejects(
+          as(users[0], "public.game_chat_send($1,$2,$3)", [
+            state.id,
+            state.match.id,
+            " ",
+          ]),
+          /between 1 and 200 characters/,
+        );
+        await as(users[0], "public.party_leave($1)", [state.id]);
+        await as(users[1], "public.party_leave($1)", [state.id]);
       },
     );
     await t.test(
