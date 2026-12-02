@@ -14,6 +14,7 @@ import {
   s,
 } from "./ui/components";
 import { C, F } from "./ui/theme";
+import { difficultyInfo, type Difficulty } from "../domain/game/engine";
 import { useParty } from "../application/party/context";
 import { partyError, partyRpc, type Party } from "../infrastructure/party/service";
 
@@ -44,6 +45,8 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
     name,
     ready,
     settings,
+    setPowerups,
+    setDifficulty,
     leave,
     retry,
     apply,
@@ -177,7 +180,10 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
           {party.timer}s per round ·{" "}
           {party.mode === "battle"
             ? `${party.rounds} rounds`
-            : `${party.lives} lives`}
+            : `${party.lives} lives`}{" "}
+          · {party.powerups ? "powerups on" : "powerups off"} ·{" "}
+          {difficultyInfo[party.difficulty ?? "mixed"].label.toLowerCase()}{" "}
+          prompts
         </Body>
         {host && (
           <Button
@@ -223,6 +229,33 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
                 />
               ))}
             </View>
+            <Label>POWERUPS</Label>
+            <View style={s.row}>
+              {[true, false].map((on) => (
+                <Button
+                  key={String(on)}
+                  title={on ? "On" : "Off"}
+                  secondary={party.powerups !== on}
+                  disabled={busy}
+                  onPress={() => void act(() => setPowerups(on))}
+                />
+              ))}
+            </View>
+            <Label>PROMPT DIFFICULTY</Label>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(["easy", "medium", "hard", "mixed"] as Difficulty[]).map(
+                (d) => (
+                  <Button
+                    key={d}
+                    title={difficultyInfo[d].label}
+                    secondary={(party.difficulty ?? "mixed") !== d}
+                    disabled={busy}
+                    onPress={() => void act(() => setDifficulty(d))}
+                  />
+                ),
+              )}
+            </View>
+            <Body>{difficultyInfo[party.difficulty ?? "mixed"].blurb}</Body>
           </>
         )}
       </Card>

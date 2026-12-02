@@ -3,6 +3,7 @@ import { Image, Modal, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Redirect, router } from "expo-router";
 import * as Picker from "expo-image-picker";
+import { MatchPowerups } from "./match_powerups";
 import {
   Body,
   Button,
@@ -271,6 +272,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
           Reconnecting to live updates. The server keeps your deadline.
         </Body>
       )}
+      {!finished && <MatchPowerups match={match} />}
       {finished ? (
         <>
           <Title>
@@ -303,11 +305,13 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
           {round.phase === "submission" && (
             <>
               <Title small>
-                {me?.submitted
-                  ? "You're locked in."
-                  : eligible
-                    ? "Find it. Snap it."
-                    : "You're spectating."}
+                {me?.skipped
+                  ? "You're sitting this one out."
+                  : me?.submitted
+                    ? "You're locked in."
+                    : eligible
+                      ? "Find it. Snap it."
+                      : "You're spectating."}
               </Title>
               <Body>
                 {
@@ -317,7 +321,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 }{" "}
                 photos submitted.
               </Body>
-              {eligible && !me?.submitted && (
+              {eligible && !me?.submitted && !me?.skipped && (
                 <>
                   {photo && (
                     <>
@@ -393,6 +397,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   )}
                 </>
               )}
+              {me?.skipped && (
+                <Body>
+                  Skip Round used. You won’t lose a life this round, and you
+                  can’t submit a photo.
+                </Body>
+              )}
             </>
           )}
           {round.phase === "review" && (
@@ -441,7 +451,11 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   <Body>Photo unavailable or loading…</Body>
                 )}
                 {entry.rejected && (
-                  <Body>Rejected — loses 1 life this round.</Body>
+                  <Body>
+                    {entry.is_mine && match.powerups?.active.includes("shield")
+                      ? "Rejected — your shield will block the life loss."
+                      : "Rejected — loses 1 life this round."}
+                  </Body>
                 )}
                 {entry.review_status === "pending" && (
                   <Body>AI is checking this photo…</Body>
@@ -530,6 +544,11 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
             <Body key={result.user_id}>
               {result.display_name}: {result.status}
               {result.life_lost ? " · −1 life" : ""}
+              {result.saved_by === "shield"
+                ? " · shield blocked the life loss"
+                : result.saved_by === "skipRound"
+                  ? " · skipped, no life lost"
+                  : ""}
               {result.points_added ? ` · +${result.points_added} points` : ""}
             </Body>
           ))}
@@ -548,7 +567,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 ? "Left"
                 : match.mode === "battle"
                   ? `${player.score} points`
-                  : `${player.lives} lives`}
+                  : `${player.lives} lives${
+                      player.skipped &&
+                      (round.phase === "submission" || round.phase === "review")
+                        ? " · skipping"
+                        : ""
+                    }`}
             </Body>
           </View>
         ))}

@@ -1,6 +1,32 @@
 export type Mode = "album" | "live" | "battle";
 export type Phase =
   "lobby" | "submission" | "reveal" | "voting" | "summary" | "over";
+
+export type Powerup = "extraLife" | "extraTime" | "skipRound" | "shield";
+
+export const powerupInfo: Record<
+  Powerup,
+  { label: string; description: string }
+> = {
+  extraLife: { label: "Extra Life", description: "Gain 1 life (up to the max)." },
+  extraTime: {
+    label: "Extra Time",
+    description: "Add 15 seconds to the submission timer.",
+  },
+  skipRound: {
+    label: "Skip Round",
+    description: "Sit this round out without losing a life.",
+  },
+  shield: { label: "Shield", description: "Block one life loss this round." },
+};
+
+// Lives never change in battle mode, so only extraTime does anything there.
+export function powerupPool(mode: Mode): Powerup[] {
+  return mode === "battle"
+    ? ["extraTime"]
+    : ["extraLife", "extraTime", "skipRound", "shield"];
+}
+
 export type Player = {
   id: string;
   name: string;
@@ -10,6 +36,9 @@ export type Player = {
   departed?: boolean;
   photo?: string;
   review?: "checking" | "accepted" | "rejected" | "unavailable";
+  powerups: Powerup[]; // inventory of powerups
+  shielded?: boolean; // shield active this round
+  skipped?: boolean; // sitting out this round
 };
 export type Game = {
   mode: Mode;
@@ -23,27 +52,95 @@ export type Game = {
   code: string;
   host: string;
   applied: boolean;
+  powerups: boolean; // setting: are powerups enabled?
+  difficulty: Difficulty; // setting: which prompt tier to draw from
   votes: Record<string, string>;
   // Accept/reject judgments: photo owner id -> reviewer id -> accepted?
   judgments: Record<string, Record<string, boolean>>;
 };
+export type Difficulty = "easy" | "medium" | "hard" | "mixed";
+export type PromptTier = Exclude<Difficulty, "mixed">;
+
+export const difficultyInfo: Record<Difficulty, { label: string; blurb: string }> = {
+  easy: { label: "Easy", blurb: "Common things, easy to spot." },
+  medium: { label: "Medium", blurb: "Needs a little looking." },
+  hard: { label: "Hard", blurb: "Tricky, specific, or creative." },
+  mixed: { label: "Mixed", blurb: "Starts easy, gets harder each round." },
+};
+
+export const promptTiers: Record<PromptTier, string[]> = {
+  easy: [
+    "Find something orange.",
+    "Find something round.",
+    "Find something that makes you smile.",
+    "Find something red.",
+    "Find a flower.",
+    "Find a tree.",
+    "Find a mountain.",
+    "Find a building.",
+    "Find a street sign.",
+    "Find a book.",
+    "Find a dog.",
+    "Find a table.",
+    "Find a car.",
+    "Find an instrument.",
+    "Find a fruit.",
+  ],
+  medium: [
+    "Find something made of wood.",
+    "Find something with a face on it.",
+    "Find something with writing on it.",
+    "Find something shiny.",
+    "Find two things that are the same color.",
+    "Find something you use every day.",
+    "Find something with wheels.",
+    "Find a bird.",
+    "Find something soft.",
+    "Find something with stripes.",
+    "Find something you could eat for breakfast.",
+    "Find a number somewhere.",
+    "Find something that is taller than you.",
+    "Find something with a handle.",
+    "Find a pair of shoes.",
+  ],
+  hard: [
+    "Find a reflection of yourself.",
+    "Find three of the same thing in one shot.",
+    "Find something older than you.",
+    "Find a shadow that looks like something else.",
+    "Find something with a repeating pattern.",
+    "Find something that is both blue and round.",
+    "Find something that could fit in your pocket but isn't.",
+    "Find something that starts with the first letter of your name.",
+    "Find something you would find in a toolbox.",
+    "Find a perfectly straight line.",
+    "Find something that has more than five colors.",
+    "Find something that is hiding in plain sight.",
+    "Find a symbol or logo you can name.",
+    "Find something that makes noise.",
+    "Find something that has been recycled or reused.",
+  ],
+};
+
+// Flat list of every prompt, kept for anything that imports `prompts`.
 export const prompts = [
-  "Find something orange.",
-  "Find something round.",
-  "Find something that makes you smile.",
-  "Find something red.",
-  "Find a flower.",
-  "Find a tree.",
-  "Find a mountain.",
-  "Find a building.",
-  "Find a street sign.",
-  "Find a book.",
-  "Find a dog.",
-  "Find a table.",
-  "Find a car.",
-  "Find an instrument.",
-  "Find a fruit.",
+  ...promptTiers.easy,
+  ...promptTiers.medium,
+  ...promptTiers.hard,
 ];
+
+// Which tier a round draws from. "mixed" ramps up: rounds 1-2 easy,
+// 3-4 medium, 5+ hard.
+export function promptTier(difficulty: Difficulty, round: number): PromptTier {
+  if (difficulty !== "mixed") return difficulty;
+  return round <= 2 ? "easy" : round <= 4 ? "medium" : "hard";
+}
+
+// The prompt for a round. Deterministic, so every screen shows the same one.
+export function promptFor(g: Pick<Game, "difficulty" | "round">): string {
+  const list = promptTiers[promptTier(g.difficulty, g.round)];
+  return list[(g.round - 1) % list.length];
+}
 export const photos = [
   "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?w=700&q=85",
   "https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=700&q=85",
@@ -62,6 +159,8 @@ export function createGame(mode: Mode, name = "Zami", guest = false): Game {
     code: "JNGLE6",
     host: guest ? "1" : "0",
     applied: false,
+    powerups: false,
+    difficulty: "mixed",
     votes: {},
     judgments: {},
     players: ["You", "Stephen", "Edward", "Joshua"].map((n, i) => ({
@@ -70,6 +169,7 @@ export function createGame(mode: Mode, name = "Zami", guest = false): Game {
       color: ["#FFD85A", "#BDD9F2", "#FFBA95", "#C5D6B1"][i],
       lives: 3,
       score: 0,
+      powerups: [],
     })),
   };
 }
@@ -88,7 +188,15 @@ export type Action =
   | { type: "review"; id: string; result: NonNullable<Player["review"]> }
   | { type: "judge"; reviewer: string; target: string; accept: boolean }
   | { type: "vote"; voter: string; target: string }
-  | { type: "settings"; timer: number; lives: number; rounds: number };
+  | { type: "powerup"; id: string; powerup: Powerup }
+  | {
+      type: "settings";
+      timer: number;
+      lives: number;
+      rounds: number;
+      powerups: boolean;
+      difficulty?: Difficulty; // omit to keep the current difficulty
+    };
 
 // A photo is rejected only when more reviewers reject than accept.
 // Ties and no judgments mean accepted. If nobody judged, fall back to the
@@ -101,7 +209,29 @@ export function isRejected(g: Game, p: Player): boolean {
   return votes.filter((v) => !v).length > votes.filter((v) => v).length;
 }
 
-export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
+const EXTRA_TIME_MS = 15_000;
+
+// Gives every active player one random powerup from the mode's pool.
+// Does nothing when the powerups setting is off.
+function deal(g: Game, rand: () => number): Player[] {
+  if (!g.powerups) return g.players;
+  const pool = powerupPool(g.mode);
+  return g.players.map((p) =>
+    p.departed || (g.mode !== "battle" && p.lives <= 0)
+      ? p // eliminated or departed players get nothing
+      : {
+          ...p,
+          powerups: [...p.powerups, pool[Math.floor(rand() * pool.length)]],
+        },
+  );
+}
+
+export function reduceGame(
+  g: Game,
+  a: Action,
+  now = Date.now(),
+  rand: () => number = Math.random,
+): Game {
   if (a.type === "leave-lobby" && g.phase === "lobby") {
     const players = g.players.filter((p) => p.id !== "0");
     return {
@@ -116,16 +246,24 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
       timer: a.timer,
       maxLives: a.lives,
       rounds: a.rounds,
+      powerups: a.powerups,
+      difficulty: a.difficulty ?? g.difficulty,
       players: g.players.map((p) => ({ ...p, lives: a.lives })),
     };
   if (a.type === "start" && g.phase === "lobby" && g.players.length >= 2)
-    return { ...g, phase: "submission", deadline: now + g.timer * 1000 };
+    return {
+      ...g,
+      phase: "submission",
+      deadline: now + g.timer * 1000,
+      players: deal(g, rand),
+    };
   if (a.type === "photo" && g.phase === "submission" && now < g.deadline)
     return {
       ...g,
       players: g.players.map((p) =>
         p.id === a.id &&
         !p.departed &&
+        !p.skipped &&
         !p.photo &&
         (g.mode === "battle" || p.lives > 0)
           ? { ...p, photo: a.uri }
@@ -181,6 +319,52 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
   )
     return { ...g, votes: { ...g.votes, [a.voter]: a.target } };
   if (
+    a.type === "powerup" &&
+    g.powerups &&
+    (g.phase === "submission" || g.phase === "reveal") &&
+    now < g.deadline
+  ) {
+    const me = g.players.find((p) => p.id === a.id);
+    if (!me || me.departed || (g.mode !== "battle" && me.lives <= 0)) return g;
+    if (!me.powerups.includes(a.powerup)) return g;
+    if (!powerupPool(g.mode).includes(a.powerup)) return g;
+
+    // Per-powerup rules
+    if (a.powerup === "extraTime" && g.phase !== "submission") return g;
+    if (
+      a.powerup === "skipRound" &&
+      (g.phase !== "submission" || me.photo || me.skipped)
+    )
+      return g;
+    if (a.powerup === "shield" && me.shielded) return g;
+    if (a.powerup === "extraLife" && me.lives >= g.maxLives) return g; // don't waste it
+
+    return {
+      ...g,
+      deadline:
+        a.powerup === "extraTime" ? g.deadline + EXTRA_TIME_MS : g.deadline,
+      players: g.players.map((p) => {
+        if (p.id !== a.id) return p;
+        // Consume one copy of the powerup.
+        const i = p.powerups.indexOf(a.powerup);
+        const powerups = [
+          ...p.powerups.slice(0, i),
+          ...p.powerups.slice(i + 1),
+        ];
+        switch (a.powerup) {
+          case "extraLife":
+            return { ...p, powerups, lives: Math.min(g.maxLives, p.lives + 1) };
+          case "shield":
+            return { ...p, powerups, shielded: true };
+          case "skipRound":
+            return { ...p, powerups, skipped: true };
+          default: // extraTime: the effect is on the game deadline
+            return { ...p, powerups };
+        }
+      }),
+    };
+  }
+  if (
     a.type === "settle" &&
     ["reveal", "voting"].includes(g.phase) &&
     !g.applied &&
@@ -191,14 +375,22 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
     const validVotes = Object.entries(g.votes).filter(
       ([voter, target]) => !departed.has(voter) && !departed.has(target),
     );
-    const players = g.players.map((p) => ({
-      ...p,
-      lives:
-        g.mode === "battle"
-          ? p.lives
-          : Math.max(0, p.lives - (!p.photo || isRejected(g, p) ? 1 : 0)),
-      score: p.score + validVotes.filter(([, target]) => target === p.id).length,
-    }));
+    const players = g.players.map((p) => {
+      // Shielded or skipping players don't lose a life this round.
+      const safe = p.shielded || p.skipped;
+      return {
+        ...p,
+        lives:
+          g.mode === "battle"
+            ? p.lives
+            : Math.max(
+                0,
+                p.lives - (!safe && (!p.photo || isRejected(g, p)) ? 1 : 0),
+              ),
+        score:
+          p.score + validVotes.filter(([, target]) => target === p.id).length,
+      };
+    });
     return {
       ...g,
       players,
@@ -214,6 +406,14 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
         : g.players.filter((p) => p.lives > 0).length <= 1
     )
       return { ...g, phase: "over" };
+    // Clear last round's state, then deal this round's powerups.
+    const cleared = g.players.map((p) => ({
+      ...p,
+      photo: undefined,
+      review: undefined,
+      shielded: false,
+      skipped: false,
+    }));
     return {
       ...g,
       round: g.round + 1,
@@ -222,11 +422,7 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
       votes: {},
       judgments: {},
       deadline: now + g.timer * 1000,
-      players: g.players.map((p) => ({
-        ...p,
-        photo: undefined,
-        review: undefined,
-      })),
+      players: deal({ ...g, players: cleared }, rand),
     };
   }
   if (a.type === "rematch" && g.phase === "over")
@@ -245,6 +441,9 @@ export function reduceGame(g: Game, a: Action, now = Date.now()): Game {
         score: 0,
         photo: undefined,
         review: undefined,
+        powerups: [],
+        shielded: false,
+        skipped: false,
       })),
     };
   if (
