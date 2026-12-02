@@ -1036,7 +1036,9 @@ function Settings() {
     volume,
     setVolume,
     effectsEnabled,
+    effectsVolume,
     toggleEffects,
+    setEffectsVolume,
   } = useGameAudio();
   const { user } = useAuth();
   return (
@@ -1123,6 +1125,56 @@ function Settings() {
             onValueChange={toggleEffects}
             trackColor={{ true: C.leaf }}
           />
+        </View>
+
+        <Body>
+          Sound effects volume: {Math.round(effectsVolume * 100)}%
+        </Body>
+
+        <View style={[s.row, { gap: 12 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Decrease sound effects volume"
+            onPress={() =>
+              setEffectsVolume(
+                Math.round((effectsVolume - 0.1) * 10) / 10
+              )
+            }
+            style={{
+              backgroundColor: C.cream,
+              borderRadius: 12,
+              padding: 14,
+              minWidth: 60,
+              alignItems: "center",
+            }}
+          >
+            <Text style={st.bold}>−</Text>
+          </Pressable>
+
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Text style={st.bold}>
+              {Math.round(effectsVolume * 100)}%
+            </Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Increase sound effects volume"
+            onPress={() =>
+              setEffectsVolume(
+                Math.round((effectsVolume + 0.1) * 10) / 10
+              )
+            }
+            style={{
+              backgroundColor: C.cream,
+              borderRadius: 12,
+              padding: 14,
+              minWidth: 60,
+              alignItems: "center",
+            }}
+          >
+            <Text style={st.bold}>+</Text>
+          </Pressable>
         </View>
 
       </Card>
