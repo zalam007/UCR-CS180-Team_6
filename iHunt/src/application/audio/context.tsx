@@ -9,11 +9,13 @@ import React, {
   useEffect,
   useState,
 } from "react";
+
 import {
   useMusicPlayers,
   useEffectPlayers,
   configureAudio,
   configurePlayer,
+  setPlayback,
   replaySound,
   manageMusicPlayback,
 } from "../../infrastructure/audio/player";
@@ -34,12 +36,12 @@ type AudioContextValue = {
   mode: MusicMode;
   setMode: (mode: MusicMode) => void;
   setVolume: (volume: number) => void;
+  toggleMusic: () => void;
   effectsEnabled: boolean;
   effectsVolume: number;
   toggleEffects: () => void;
   setEffectsVolume: (volume: number) => void;
   playEffect: (effect: SoundEffect) => Promise<void>;
-  toggleMusic: () => void;
 };
 
 const AudioContext = createContext<AudioContextValue | null>(null);
@@ -130,6 +132,39 @@ export function AudioProvider({
     );
   }, [preferencesLoaded, musicEnabled, mode, home, album, hunt]);
 
+  useEffect(() => {
+    const players = [
+      click,
+      countdown,
+      damage,
+      defeat,
+      submit,
+      victory,
+    ];
+
+    for (const player of players) {
+      configurePlayer(
+        player,
+        false,
+        effectsEnabled ? effectsVolume : 0
+      );
+
+      if (!effectsEnabled) {
+        setPlayback(player, false);
+      }
+    }
+  }, [
+    effectsEnabled,
+    effectsVolume,
+    click,
+    countdown,
+    damage,
+    defeat,
+    submit,
+    victory,
+  ]);
+
+
   const playEffect = useCallback(
     async (effect: SoundEffect) => {
       if (!effectsEnabled || effectsVolume === 0) return;
@@ -185,12 +220,12 @@ export function AudioProvider({
         mode,
         setMode,
         setVolume,
+        toggleMusic,
         effectsEnabled,
         effectsVolume,
         toggleEffects,
         setEffectsVolume,
         playEffect,
-        toggleMusic,
       }}
     >
       {children}
