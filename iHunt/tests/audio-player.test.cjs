@@ -1,36 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const ts = require("typescript");
+const { loadTs } = require("./helpers/load-ts.cjs");
 
-const source = fs.readFileSync(
-  path.join(__dirname, "../src/infrastructure/audio/player.ts"),
-  "utf8"
-);
-
-const compiled = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-  },
-}).outputText;
-
-const mod = { exports: {} };
-
-const mocks = {
-  "react-native": { Platform: { OS: "ios" } },
-  "expo-audio": {},
-  "./assets": {},
+const mod = {
+  exports: loadTs("src/infrastructure/audio/player.ts", {
+    "react-native": { Platform: { OS: "ios" } },
+    "expo-audio": {},
+    "./assets": {},
+  }),
 };
-
-new Function("require", "module", "exports", compiled)(
-  (name) => {
-    if (!(name in mocks)) throw new Error(`Unexpected import: ${name}`);
-    return mocks[name];
-  },
-  mod,
-  mod.exports
-);
 
 const { configurePlayer, setPlayback, replaySound } = mod.exports;
 
