@@ -6,6 +6,7 @@ import {
   Image,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -19,6 +20,7 @@ import {
   Body,
   Button,
   Card,
+  Icon,
   Label,
   Title,
   Wordmark,
@@ -616,10 +618,6 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       )}
       {finished && (
         <>
-          <Body>
-            Game photos expire 15 minutes after completion. Automatic cleanup
-            removes due files on its next scheduled run.
-          </Body>
           {host ? (
             <Button
               title="Return to lobby for rematch"
@@ -790,8 +788,6 @@ function GameChat({
       >
         {loading ? (
           <Body>Loading chat…</Body>
-        ) : messages.length === 0 ? (
-          <Body>Say hello to your crew.</Body>
         ) : (
           messages.map((message) => {
             const mine = message.user_id === userId;
@@ -831,24 +827,30 @@ function GameChat({
           })
         )}
       </ScrollView>
-      <TextInput
-        accessibilityLabel="Chat message"
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={() => void send()}
-        placeholder="Type a message..."
-        placeholderTextColor={C.muted}
-        maxLength={CHAT_MAX_LENGTH}
-        returnKeyType="send"
-        style={s.input}
-      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <TextInput
+          accessibilityLabel="Chat message"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={() => void send()}
+          placeholder="Type a message..."
+          placeholderTextColor={C.muted}
+          maxLength={CHAT_MAX_LENGTH}
+          returnKeyType="send"
+          style={[s.input, { flex: 1, minWidth: 0 }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
+          accessibilityState={{ disabled: !draft.trim() || sending, busy: sending }}
+          disabled={!draft.trim() || sending}
+          onPress={() => void send()}
+          style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.green, alignItems: "center", justifyContent: "center", opacity: !draft.trim() || sending ? 0.5 : 1 }}
+        >
+          <Icon name="send" size={20} color={C.cream} />
+        </Pressable>
+      </View>
       {!!error && <Body>{error}</Body>}
-      <Button
-        title="Send message"
-        loading={sending}
-        disabled={!draft.trim() || sending}
-        onPress={() => void send()}
-      />
     </Card>
   );
 }

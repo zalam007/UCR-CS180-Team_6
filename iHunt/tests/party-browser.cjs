@@ -76,12 +76,9 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await guest
       .getByRole("button", { name: "Ready Up", exact: true })
       .click();
-    await expect(
-      guest.getByRole("button", {
-        name: "Readied",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(guest.getByRole("button", { name: /Starting in/ })).toBeVisible();
+    await guest.getByRole("button", { name: /Starting in/ }).click();
+    await expect(guest.getByRole("button", { name: "Ready Up", exact: true })).toBeVisible();
     await host
       .getByRole("button", { name: "Done editing", exact: true })
       .click();

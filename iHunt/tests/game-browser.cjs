@@ -56,18 +56,11 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await guest.getByLabel("Your name", { exact: true }).press("Tab");
     await guest.getByLabel("ROOM CODE", { exact: true }).fill(code);
     await guest.getByRole("button", { name: "Join room", exact: true }).click();
-    await expect(
-      host.getByRole("button", { name: "Start the hunt", exact: true }),
-    ).toBeDisabled();
-    await guest
-      .getByRole("button", { name: "Ready Up", exact: true })
-      .click();
-    await expect(
-      host.getByRole("button", { name: "Start the hunt", exact: true }),
-    ).toBeEnabled();
-    await host
-      .getByRole("button", { name: "Start the hunt", exact: true })
-      .click();
+    await guest.getByRole("button", { name: "Ready Up", exact: true }).click();
+    await expect(guest.getByRole("button", { name: /Starting in/ })).toBeVisible();
+    await guest.getByRole("button", { name: /Starting in/ }).click();
+    await expect(guest.getByRole("button", { name: "Ready Up", exact: true })).toBeVisible();
+    await guest.getByRole("button", { name: "Ready Up", exact: true }).click();
     await expect(
       host.getByRole("button", { name: "Choose photo", exact: true }),
     ).toBeVisible();

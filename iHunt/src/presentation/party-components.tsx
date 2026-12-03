@@ -72,11 +72,36 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const startRequest = useRef<string | null>(null);
+  const [countdown, setCountdown] = useState(3);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(timer);
   }, []);
+  const canStart = !!party && party.status === "lobby" &&
+    Date.parse(party.expires_at) > now && party.members.length >= 2 &&
+    party.members.every((member) => member.ready) && connection === "live" && !busy;
+  const roomId = party?.id;
+  const revision = party?.revision;
+  const isHost = party?.host_id === userId;
+  useEffect(() => {
+    if (!canStart || !roomId || revision === undefined) return;
+    const deadline = Date.now() + 3000;
+    startRequest.current = null;
+    const update = () => setCountdown(Math.max(1, Math.ceil((deadline - Date.now()) / 1000)));
+    const first = setTimeout(update, 0);
+    const ticker = setInterval(update, 100);
+    const start = setTimeout(() => {
+      if (!isHost) return;
+      startRequest.current = Crypto.randomUUID();
+      void partyRpc<Party>("game_start", {
+        p_room_id: roomId,
+        p_revision: revision,
+        p_request_id: startRequest.current,
+      }).then(apply).catch((e) => setActionError(partyError(e)));
+    }, 3000);
+    return () => { clearTimeout(first); clearInterval(ticker); clearTimeout(start); };
+  }, [canStart, roomId, revision, isHost, apply]);
   async function act(operation: () => Promise<unknown>) {
     setBusy(true);
     setActionError("");
@@ -121,7 +146,6 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
   return (
     <>
       <Label>{modeNames[party.mode]} · PARTY LOBBY</Label>
-      <Title>Gather your crew.</Title>
       {connection !== "live" && <Body>Reconnecting to live updates. Your room is saved.</Body>}
       <Card style={{ backgroundColor: C.green }}>
         <Text style={{ color: C.cream, fontFamily: F.bold }}>ROOM CODE</Text>
@@ -160,11 +184,18 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
                 name={member.display_name}
                 color={["#FFD85A", "#BDD9F2", "#FFBA95", "#C5D6B1"][index % 4]}
               />
-              <Text style={{ flex: 1, color: C.green, fontFamily: F.bold }}>
-                {member.display_name}
-                {member.user_id === userId ? " (You)" : ""}
-                {member.user_id === party.host_id ? " (Host)" : ""}
-              </Text>
+              {member.user_id === userId ? (
+                <View style={{ flex: 1 }}>
+                  <PartyName onSave={(value) => void act(() => ready(!!me?.ready, value))} />
+                  <Text style={{ color: C.green, fontFamily: F.body }}>
+                    {member.user_id === party.host_id ? "You · Host" : "You"}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={{ flex: 1, color: C.green, fontFamily: F.bold }}>
+                  {member.display_name}{member.user_id === party.host_id ? " (Host)" : ""}
+                </Text>
+              )}
             </View>
             <Text style={{ color: C.green, fontFamily: F.body }}>
               {member.ready ? "Readied" : "Not ready"}
@@ -172,9 +203,8 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
           </View>
         ))}
       </Card>
-      <PartyName onSave={(value) => void act(() => ready(!!me?.ready, value))} />
       <Button
-        title={me?.ready ? "Readied" : "Ready Up"}
+        title={canStart ? `Starting in ${countdown} · tap to unready` : me?.ready ? "Readied" : "Ready Up"}
         loading={busy}
         disabled={expired || !name.trim()}
         onPress={() => void act(() => ready(!me?.ready))}
@@ -266,30 +296,6 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
       </Card>
       {expired ? <Body>This room has expired. Leave it to create a new one.</Body>
         : party.members.length < 2 ? <Body>Invite at least one friend to start.</Body> : null}
-      {host && (
-        <Button
-          title="Start the hunt"
-          loading={busy}
-          disabled={
-            expired ||
-            party.members.length < 2 ||
-            party.members.some((member) => !member.ready)
-          }
-          onPress={() =>
-            void act(async () => {
-              if (!startRequest.current)
-                startRequest.current = Crypto.randomUUID();
-              apply(
-                await partyRpc<Party>("game_start", {
-                  p_room_id: party.id,
-                  p_revision: party.revision,
-                  p_request_id: startRequest.current,
-                }),
-              );
-            })
-          }
-        />
-      )}
       {!!(actionError || error) && <Body>{actionError || error}</Body>}
       {!!error && (
         <Button
