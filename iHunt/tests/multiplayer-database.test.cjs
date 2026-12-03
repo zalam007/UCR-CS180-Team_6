@@ -24,6 +24,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       grant usage on schema storage to authenticated,service_role;
       grant select,insert,update,delete on storage.objects to authenticated;
     `);
+    let advanceBeforeRoundFeedback;
     for (const file of [
       "20261104000100_party_lobbies.sql",
       "20261104000200_multiplayer_games.sql",
@@ -36,7 +37,11 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       "20261203000400_more_prompts.sql",
       "20261203000500_skip_review.sql",
       "20261203000600_round_feedback.sql",
+      "20261203000700_skip_results.sql",
     ]) {
+      if (file === "20261203000600_round_feedback.sql") {
+        advanceBeforeRoundFeedback = (await db.query("select pg_get_functiondef('public.game_advance(uuid,uuid,uuid)'::regprocedure) as definition")).rows[0].definition;
+      }
       if (file === "20261202000300_review_time.sql" && reviewSetup === "missing migration") continue;
       if (file === "20261203000300_review_ready.sql" && reviewSetup === "missing constraints") {
         await db.exec("alter table public.party_rooms drop constraint party_rooms_review_seconds_check; alter table private.game_matches drop constraint game_matches_review_seconds_check;");
@@ -240,6 +245,41 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       }
     });
 
+    await t.test("final skip bypasses results with older advancement and at the review deadline", async () => {
+      const currentAdvance = (await db.query("select pg_get_functiondef('public.game_advance(uuid,uuid,uuid)'::regprocedure) as definition")).rows[0].definition;
+      try {
+        await db.exec(advanceBeforeRoundFeedback);
+        for (const timing of ["review", "deadline", "summary"]) {
+          let game = await start(await makeRoom("album", 3));
+          game = await openSubmission(users[0], game);
+          const first = await upload(users[0], game);
+          game = await submit(users[0], game, first);
+          const second = await upload(users[1], game);
+          game = await submit(users[1], game, second);
+          const roundId = game.match.round.id;
+          game = await as(users[0], "public.game_review_ready($1)", [roundId]);
+          if (timing !== "review") await deadline(game);
+          if (timing === "summary") {
+            game = await advance(users[0], game);
+            assert.equal(game.match.round.phase, "summary");
+            const duration = Date.parse(game.match.round.deadline) - Date.parse(game.match.server_now);
+            assert.ok(duration > 2000 && duration <= 3000, `Expected 3-second summary, got ${duration}ms`);
+          }
+          game = await as(users[1], "public.game_review_ready($1)", [roundId]);
+          assert.equal(game.match.round.phase, "countdown", timing);
+          assert.equal(game.match.round_number, 2);
+          assert.ok(game.match.players.every((p) => p.lives === 3));
+          const replay = await as(users[1], "public.game_review_ready($1)", [roundId]);
+          assert.equal(replay.match.round.id, game.match.round.id);
+          assert.equal(replay.match.round_number, 2);
+          await as(users[0], "public.party_leave($1)", [game.id]);
+          await as(users[1], "public.party_leave($1)", [game.id]);
+        }
+      } finally {
+        await db.exec(currentAdvance);
+      }
+    });
+
     await t.test("all-ready host start is atomic and repeatable", async () => {
       state = await makeRoom("album");
       assert.equal(state.review_seconds, 10);
@@ -374,7 +414,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
         await deadline(state);
         state = await advance(users[0], state);
         assert.equal(state.match.round.phase, "summary");
-        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 3000);
         assert.equal(
           state.match.players.find((p) => p.user_id === users[0]).lives,
           0,
@@ -471,7 +511,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
           mine.id,
         ]);
         assert.equal(state.match.round.phase, "summary");
-        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 3000);
         assert.ok(state.match.players.every((p) => p.score === 1));
         await deadline(state);
         state = await advance(users[0], state);
@@ -522,7 +562,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
         await deadline(state);
         state = await advance(users[0], state);
         assert.equal(state.match.round.phase, "summary");
-        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 3000);
         assert.ok(state.match.players.every((p) => p.lives === 0));
         await deadline(state);
         state = await advance(users[1], state);

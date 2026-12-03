@@ -109,6 +109,10 @@ This uses account age, not inactivity: a returning guest can lose their identity
 
 The game backend and cleanup code may be implemented locally before these dashboard steps are completed. Until both migrations and the function are deployed and tested, do not assume shared gameplay/media or scheduled cleanup are active.
 
+### Skip review and results timing
+
+Apply `migrations/20261203000700_skip_results.sql` in the project's SQL Editor after `20261203000500_skip_review.sql` (and any other unapplied earlier migrations). It works with or without `20261203000600_round_feedback.sql`. The final skip vote settles the round and advances directly to the next countdown or match winner in one transaction, including when a vote arrives as review expires. Normal summaries last three seconds. Reloading Expo does not apply database migrations.
+
 ## Enable Gemini photo challenges
 
 1. In **Edge Functions > Secrets**, save `GEMINI_API_KEY` with your Google AI Studio API key. Keep it out of Expo environment files. The default model is `gemini-3.5-flash-lite`; an optional server secret `GEMINI_MODEL` overrides it.
