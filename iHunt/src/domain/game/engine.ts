@@ -27,6 +27,9 @@ export function powerupPool(mode: Mode): Powerup[] {
     : ["extraLife", "extraTime", "skipRound", "shield"];
 }
 
+// The most powerups a player can hold at once.
+export const MAX_POWERUPS = 2;
+
 export type Player = {
   id: string;
   name: string;
@@ -35,8 +38,9 @@ export type Player = {
   score: number;
   departed?: boolean;
   photo?: string;
+  photoAt?: number; // when the photo was submitted; breaks ties for the powerup award
   review?: "checking" | "accepted" | "rejected" | "unavailable";
-  powerups: Powerup[]; // inventory of powerups
+  powerups: Powerup[]; // inventory (at most MAX_POWERUPS)
   shielded?: boolean; // shield active this round
   skipped?: boolean; // sitting out this round
 };
@@ -54,6 +58,8 @@ export type Game = {
   applied: boolean;
   powerups: boolean; // setting: are powerups enabled?
   difficulty: Difficulty; // setting: which prompt tier to draw from
+  // Who won this round's powerup. powerup is null when the winner's inventory was full.
+  award: { id: string; powerup: Powerup | null } | null;
   votes: Record<string, string>;
   // Accept/reject judgments: photo owner id -> reviewer id -> accepted?
   judgments: Record<string, Record<string, boolean>>;
@@ -161,6 +167,7 @@ export function createGame(mode: Mode, name = "Zami", guest = false): Game {
     applied: false,
     powerups: false,
     difficulty: "mixed",
+    award: null,
     votes: {},
     judgments: {},
     players: ["You", "Stephen", "Edward", "Joshua"].map((n, i) => ({
@@ -211,18 +218,25 @@ export function isRejected(g: Game, p: Player): boolean {
 
 const EXTRA_TIME_MS = 15_000;
 
-// Gives every active player one random powerup from the mode's pool.
-// Does nothing when the powerups setting is off.
-function deal(g: Game, rand: () => number): Player[] {
-  if (!g.powerups) return g.players;
-  const pool = powerupPool(g.mode);
-  return g.players.map((p) =>
-    p.departed || (g.mode !== "battle" && p.lives <= 0)
-      ? p // eliminated or departed players get nothing
-      : {
-          ...p,
-          powerups: [...p.powerups, pool[Math.floor(rand() * pool.length)]],
-        },
+// Who wins this round's powerup, or null.
+// Album/Live: the first player whose photo was accepted.
+// Battle: the player with the most votes this round (a tie goes to the earlier photo).
+function roundWinner(g: Game, votes: [string, string][]): Player | null {
+  const earliest = (list: Player[]) =>
+    list.reduce<Player | null>(
+      (best, p) =>
+        !best || (p.photoAt ?? Infinity) < (best.photoAt ?? Infinity) ? p : best,
+      null,
+    );
+  if (g.mode === "battle") {
+    const tally = (p: Player) =>
+      votes.filter(([, target]) => target === p.id).length;
+    const entrants = g.players.filter((p) => p.photo && !p.departed);
+    const top = Math.max(0, ...entrants.map(tally));
+    return top > 0 ? earliest(entrants.filter((p) => tally(p) === top)) : null;
+  }
+  return earliest(
+    g.players.filter((p) => p.photo && !p.departed && !isRejected(g, p)),
   );
 }
 
@@ -255,7 +269,6 @@ export function reduceGame(
       ...g,
       phase: "submission",
       deadline: now + g.timer * 1000,
-      players: deal(g, rand),
     };
   if (a.type === "photo" && g.phase === "submission" && now < g.deadline)
     return {
@@ -266,7 +279,7 @@ export function reduceGame(
         !p.skipped &&
         !p.photo &&
         (g.mode === "battle" || p.lives > 0)
-          ? { ...p, photo: a.uri }
+          ? { ...p, photo: a.uri, photoAt: now }
           : p,
       ),
     };
@@ -391,9 +404,35 @@ export function reduceGame(
           p.score + validVotes.filter(([, target]) => target === p.id).length,
       };
     });
+    // The round's winner (first accepted photo, or most votes in battle) earns one
+    // random powerup, unless they already hold the maximum.
+    let award: Game["award"] = null;
+    let finalPlayers = players;
+    if (g.powerups) {
+      const winner = roundWinner(g, validVotes);
+      const after = winner && players.find((p) => p.id === winner.id);
+      if (winner && after) {
+        if (after.powerups.length >= MAX_POWERUPS) {
+          award = { id: winner.id, powerup: null };
+        } else {
+          // Skip Extra Life when the winner is already at full lives.
+          const pool = powerupPool(g.mode).filter(
+            (pu) => !(pu === "extraLife" && after.lives >= g.maxLives),
+          );
+          const powerup = pool[Math.floor(rand() * pool.length)];
+          award = { id: winner.id, powerup };
+          finalPlayers = players.map((p) =>
+            p.id === winner.id
+              ? { ...p, powerups: [...p.powerups, powerup] }
+              : p,
+          );
+        }
+      }
+    }
     return {
       ...g,
-      players,
+      players: finalPlayers,
+      award,
       applied: true,
       phase: "summary",
       deadline: now + 8_000,
@@ -406,23 +445,24 @@ export function reduceGame(
         : g.players.filter((p) => p.lives > 0).length <= 1
     )
       return { ...g, phase: "over" };
-    // Clear last round's state, then deal this round's powerups.
-    const cleared = g.players.map((p) => ({
-      ...p,
-      photo: undefined,
-      review: undefined,
-      shielded: false,
-      skipped: false,
-    }));
+    // Clear last round's state. Powerups are only earned by winning a round.
     return {
       ...g,
       round: g.round + 1,
       phase: "submission",
       applied: false,
+      award: null,
       votes: {},
       judgments: {},
       deadline: now + g.timer * 1000,
-      players: deal({ ...g, players: cleared }, rand),
+      players: g.players.map((p) => ({
+        ...p,
+        photo: undefined,
+        photoAt: undefined,
+        review: undefined,
+        shielded: false,
+        skipped: false,
+      })),
     };
   }
   if (a.type === "rematch" && g.phase === "over")
@@ -431,6 +471,7 @@ export function reduceGame(
       phase: "lobby",
       round: 1,
       applied: false,
+      award: null,
       votes: {},
       judgments: {},
       deadline: 0,
@@ -440,6 +481,7 @@ export function reduceGame(
         lives: g.maxLives,
         score: 0,
         photo: undefined,
+        photoAt: undefined,
         review: undefined,
         powerups: [],
         shielded: false,
