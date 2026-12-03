@@ -11,7 +11,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Difficulty, Mode } from "../../domain/game/engine";
 import { useAuth } from "../../auth/context";
 import { supabase } from "../../infrastructure/supabase/client";
-import { ensureGuest, partyError, partyRpc, type Party } from "../../infrastructure/party/service";
+import {
+  ensureGuest,
+  partyError,
+  partyRpc,
+  type Party,
+} from "../../infrastructure/party/service";
 
 type PartyContext = {
   party: Party | null;
@@ -22,6 +27,7 @@ type PartyContext = {
   error: string;
   create: (mode: Mode) => Promise<void>;
   join: (code: string) => Promise<void>;
+  joinInvite: (inviteId: string) => Promise<void>;
   leave: () => Promise<void>;
   ready: (ready: boolean) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
@@ -49,14 +55,19 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
-    void AsyncStorage.getItem(nameKey).then((saved) => {
-      if (cancelled) return;
-      const accountName = typeof displayName === "string" ? displayName.trim() : "";
-      updateName(accountName || saved?.trim() || "Guest");
-    }).catch(() => {
-      if (!cancelled) updateName("Guest");
-    });
-    return () => { cancelled = true; };
+    void AsyncStorage.getItem(nameKey)
+      .then((saved) => {
+        if (cancelled) return;
+        const accountName =
+          typeof displayName === "string" ? displayName.trim() : "";
+        updateName(accountName || saved?.trim() || "Guest");
+      })
+      .catch(() => {
+        if (!cancelled) updateName("Guest");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [authLoading, displayName]);
 
   const attach = useCallback((snapshot: Party | null) => {
@@ -211,6 +222,24 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
         create: (mode) => enter("party_create", { p_mode: mode }),
         join: (code) =>
           enter("party_join", { p_code: code.trim().toUpperCase() }),
+        joinInvite: async (inviteId) => {
+          const displayName = name.trim();
+          if (!displayName || displayName.length > 24) {
+            throw new Error("Use a display name between 1 and 24 characters.");
+          }
+          const roomId = await partyRpc<string | null>("party_invite_respond", {
+            p_invite_id: inviteId,
+            p_accept: true,
+            p_name: displayName,
+          });
+          if (!roomId) throw new Error("The invitation was not accepted.");
+          const snapshot = await partyRpc<Party>("party_snapshot", {
+            p_room_id: roomId,
+          });
+          attach(snapshot);
+          setUserId(await ensureGuest());
+          setError("");
+        },
         leave: async () => {
           if (!current.current) return;
           await partyRpc("party_leave", { p_room_id: current.current });
