@@ -23,6 +23,7 @@ test("profiles, friend requests, and party invitations use the secure RPC flow",
     for (const file of [
       "20261104000100_party_lobbies.sql",
       "20261202000300_friends_and_party_invites.sql",
+      "20261203000100_friend_remove.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
@@ -98,6 +99,14 @@ test("profiles, friend requests, and party invitations use the secure RPC flow",
       as(outsider, "public.party_invite_create($1,$2)", [room, "bob"]),
       /Join the room before inviting friends/,
     );
+
+    await as(alice, "public.friend_remove($1)", [bob]);
+    const afterRemove = await as(alice, "public.friend_request_list()");
+    assert.deepEqual(afterRemove.friends, []);
+    const searchAfterRemove = await as(alice, "public.profile_search($1)", [
+      "bob",
+    ]);
+    assert.equal(searchAfterRemove[0].relationship, "none");
   } finally {
     await db.close();
   }
