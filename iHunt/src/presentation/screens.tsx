@@ -46,7 +46,7 @@ import {
   type PartyInvite,
   type SocialProfile,
 } from "../infrastructure/social/service";
-import { PartyLobby, PartyName, modeNames } from "./party-components";
+import { GameNameField, PartyLobby, modeNames } from "./party-components";
 import {
   Art,
   Avatar,
@@ -555,7 +555,7 @@ function ModeDetails() {
         }
         onPress={() => void createParty()}
       />
-      <PartyName />
+      <GameNameField />
       {!!error && <Note error>{error}</Note>}
       {currentRoomError && (
         <Button
@@ -617,7 +617,7 @@ function Join() {
     <Shell title="Join your crew">
       <Art mode="album" large />
       <Title>Got an invite?</Title>
-      <PartyName />
+      <GameNameField />
       <Field
         label="ROOM CODE"
         value={code}

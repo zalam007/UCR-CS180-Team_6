@@ -32,9 +32,7 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await host
       .getByRole("button", { name: "Play Album Hunt", exact: true })
       .click();
-    await host.getByRole("button", { name: "Edit your name" }).click();
-    await host.getByLabel("Your name", { exact: true }).fill("Browser Host");
-    await host.getByLabel("Your name", { exact: true }).press("Tab");
+    await host.getByLabel("Game name", { exact: true }).fill("Browser Host");
     await host
       .getByRole("button", { name: "Create a room", exact: true })
       .click();
@@ -49,9 +47,7 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await guest
       .getByRole("button", { name: "Join with a room code", exact: true })
       .click();
-    await guest.getByRole("button", { name: "Edit your name" }).click();
-    await guest.getByLabel("Your name", { exact: true }).fill("Browser Guest");
-    await guest.getByLabel("Your name", { exact: true }).press("Tab");
+    await guest.getByLabel("Game name", { exact: true }).fill("Browser Guest");
     await guest
       .getByLabel("ROOM CODE", { exact: true })
       .fill(code.toLowerCase());
