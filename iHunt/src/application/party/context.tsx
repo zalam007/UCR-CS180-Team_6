@@ -29,9 +29,9 @@ type PartyContext = {
   join: (code: string) => Promise<void>;
   joinInvite: (inviteId: string) => Promise<void>;
   leave: () => Promise<void>;
-  leaveCurrent: () => Promise<void>;
-  ready: (ready: boolean) => Promise<void>;
+  ready: (ready: boolean, displayName?: string) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
+  setReviewTime: (seconds: number) => Promise<void>;
   setPowerups: (enabled: boolean) => Promise<void>;
   setDifficulty: (difficulty: Difficulty) => Promise<void>;
   retry: () => Promise<void>;
@@ -40,36 +40,48 @@ type PartyContext = {
 };
 const Context = createContext<PartyContext | null>(null);
 const nameKey = "ihunt.party.displayName";
+const makeGuestName = () => `Guest${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`;
 
 export function PartyProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
   const [party, setParty] = useState<Party | null>(null);
   const current = useRef<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
-  const [name, updateName] = useState("Guest");
+  const [name, updateName] = useState(makeGuestName);
   const [connection, setConnection] =
     useState<PartyContext["connection"]>("connecting");
   const [error, setError] = useState("");
   const mounted = useRef(true);
 
   const displayName = user?.user_metadata?.display_name;
+  const identityId = user?.id;
+  const isAnonymous = user?.is_anonymous;
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
-    void AsyncStorage.getItem(nameKey)
-      .then((saved) => {
-        if (cancelled) return;
-        const accountName =
-          typeof displayName === "string" ? displayName.trim() : "";
-        updateName(accountName || saved?.trim() || "Guest");
-      })
-      .catch(() => {
-        if (!cancelled) updateName("Guest");
+    if (!identityId) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) updateName(makeGuestName());
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [authLoading, displayName]);
+      return () => { cancelled = true; };
+    }
+    const key = `${nameKey}.${identityId}`;
+    const fallback = makeGuestName();
+    void AsyncStorage.getItem(key).then((saved) => {
+      if (cancelled) return;
+      const accountName = typeof displayName === "string" ? displayName.trim() : "";
+      const storedName = saved?.trim();
+      const migratedName = isAnonymous && /^Guest\d{8}$/.test(storedName ?? "")
+        ? `Guest${storedName!.slice(-3)}` : storedName;
+      const resolved = accountName && (!migratedName || /^Guest(?:\d{3}|\d{8})$/.test(migratedName))
+        ? accountName : migratedName || fallback;
+      updateName(resolved);
+      if (saved !== resolved) void AsyncStorage.setItem(key, resolved).catch(() => {});
+    }).catch(() => {
+      if (!cancelled) updateName(fallback);
+    });
+    return () => { cancelled = true; };
+  }, [authLoading, displayName, identityId, isAnonymous]);
 
   const attach = useCallback((snapshot: Party | null) => {
     if (!snapshot) setConnection("live");
@@ -215,7 +227,7 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
         error,
         setName: (value) => {
           updateName(value);
-          void AsyncStorage.setItem(nameKey, value).catch(() => {});
+          if (user) void AsyncStorage.setItem(`${nameKey}.${user.id}`, value).catch(() => {});
         },
         retry,
         refresh,
@@ -266,11 +278,11 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
           setError("");
           setConnection("live");
         },
-        ready: async (value) => {
+        ready: async (value, displayName) => {
           await partyRpc("party_ready", {
             p_room_id: current.current,
             p_ready: value,
-            p_name: name.trim(),
+            p_name: (displayName ?? name).trim(),
           });
           await refresh();
         },
@@ -281,6 +293,10 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
             p_lives: lives,
             p_rounds: rounds,
           });
+          await refresh();
+        },
+        setReviewTime: async (seconds) => {
+          await partyRpc("party_review_seconds", { p_room_id: current.current, p_seconds: seconds });
           await refresh();
         },
         setPowerups: async (enabled) => {

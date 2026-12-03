@@ -29,8 +29,9 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await host
       .getByRole("button", { name: "Play Album Hunt", exact: true })
       .click();
-    await expect(host.getByLabel("YOUR PARTY NAME")).not.toHaveValue("");
-    await host.getByLabel("YOUR PARTY NAME").fill("Photo Host");
+    await host.getByRole("button", { name: "Edit your name" }).click();
+    await host.getByLabel("Your name", { exact: true }).fill("Photo Host");
+    await host.getByLabel("Your name", { exact: true }).press("Tab");
     await host
       .getByRole("button", { name: "Create a room", exact: true })
       .click();
@@ -50,22 +51,16 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await guest
       .getByRole("button", { name: "Join with a room code", exact: true })
       .click();
-    await expect(guest.getByLabel("YOUR PARTY NAME")).not.toHaveValue("");
-    await guest.getByLabel("YOUR PARTY NAME").fill("Photo Guest");
+    await guest.getByRole("button", { name: "Edit your name" }).click();
+    await guest.getByLabel("Your name", { exact: true }).fill("Photo Guest");
+    await guest.getByLabel("Your name", { exact: true }).press("Tab");
     await guest.getByLabel("ROOM CODE", { exact: true }).fill(code);
     await guest.getByRole("button", { name: "Join room", exact: true }).click();
-    await expect(
-      host.getByRole("button", { name: "Start the hunt", exact: true }),
-    ).toBeDisabled();
-    await guest
-      .getByRole("button", { name: "Ready / save name", exact: true })
-      .click();
-    await expect(
-      host.getByRole("button", { name: "Start the hunt", exact: true }),
-    ).toBeEnabled();
-    await host
-      .getByRole("button", { name: "Start the hunt", exact: true })
-      .click();
+    await guest.getByRole("button", { name: "Ready Up", exact: true }).click();
+    await expect(guest.getByRole("button", { name: /Starting in/ })).toBeVisible();
+    await guest.getByRole("button", { name: /Starting in/ }).click();
+    await expect(guest.getByRole("button", { name: "Ready Up", exact: true })).toBeVisible();
+    await guest.getByRole("button", { name: "Ready Up", exact: true }).click();
     await expect(
       host.getByRole("button", { name: "Choose photo", exact: true }),
     ).toBeVisible();

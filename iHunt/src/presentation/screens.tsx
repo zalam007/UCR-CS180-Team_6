@@ -3,6 +3,8 @@ import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
+import * as Picker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -14,6 +16,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -64,46 +67,42 @@ const modes: {
   title: string;
   desc: string;
   color: string;
-  tag: string;
   steps: string[];
 }[] = [
-  {
-    id: "album",
-    title: "Album Hunt",
-    desc: "Search your camera roll.",
-    color: "#FFE1BD",
-    tag: "A CAMERA ROLL ADVENTURE",
-    steps: [
-      "Get the same prompt as your friends.",
-      "Find a matching photo in your library.",
-      "Submit, reveal, and defend your find.",
-    ],
-  },
-  {
-    id: "live",
-    title: "Live Hunt",
-    desc: "Get up. Find it. Snap it.",
-    color: "#DFEDCA",
-    tag: "READY, SET, SNAP",
-    steps: [
-      "A fresh prompt starts the countdown.",
-      "Find your subject and take a new photo.",
-      "Beat the clock to keep your lives.",
-    ],
-  },
-  {
-    id: "battle",
-    title: "Photo Battle",
-    desc: "Let the best photo win.",
-    color: "#FFF0B2",
-    tag: "A LITTLE FRIENDLY COMPETITION",
-    steps: [
-      "Choose or capture your best photo.",
-      "Vote anonymously for your favorite.",
-      "Collect votes. Climb to the top.",
-    ],
-  },
-];
+    {
+      id: "album",
+      title: "Album Hunt",
+      desc: "Search your camera roll.",
+      color: "#FFE1BD",
+      steps: [
+        "Get the same prompt as your friends.",
+        "Find a matching photo in your library.",
+        "Submit your photo before time runs out. Once photos are revealed, challenge any that don't match the prompt.",
+      ],
+    },
+    {
+      id: "live",
+      title: "Live Hunt",
+      desc: "Get up. Find it. Snap it.",
+      color: "#DFEDCA",
+      steps: [
+        "A fresh prompt starts the countdown.",
+        "Find your subject and take a new photo.",
+        "Submit your photo before time runs out. Once photos are revealed, challenge any that don't match the prompt.",
+      ],
+    },
+    {
+      id: "battle",
+      title: "Photo Battle",
+      desc: "Let the best photo win.",
+      color: "#FFF0B2",
+      steps: [
+        "Choose or capture your best photo.",
+        "Vote anonymously for your favorite.",
+        "Collect votes. Climb to the top.",
+      ],
+    },
+  ];
 const go = (screen: string, params?: Record<string, string>) =>
   router.push({ pathname: "/[page]", params: { page: screen, ...params } });
 const enterHome = () =>
@@ -160,7 +159,7 @@ export function Welcome() {
   const logoWidth = Math.min(360, width - 48);
   const taglineSize = Math.min(30, (width - 48) * 0.1);
   return (
-    <SafeAreaView style={st.fixedScreen}>
+    <View style={st.fixedScreen}>
       {backgroundReady && (
         <Image
           source={
@@ -177,6 +176,7 @@ export function Welcome() {
           }}
         />
       )}
+      <SafeAreaView style={{ flex: 1 }}>
       <View
         style={[
           st.welcomeContent,
@@ -232,7 +232,8 @@ export function Welcome() {
           </Pressable>
         </View>
       </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 function Shell({
@@ -247,9 +248,7 @@ function Shell({
   onBack?: () => void;
 }) {
   return (
-    <SafeAreaView
-      style={home ? st.fixedScreen : { flex: 1, backgroundColor: C.cream }}
-    >
+    <View style={st.fixedScreen}>
       {home && (
         <Image
           source={require("../../assets/background.png")}
@@ -259,6 +258,7 @@ function Shell({
           pointerEvents="none"
         />
       )}
+      <SafeAreaView style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
@@ -294,7 +294,7 @@ function Shell({
                 accessibilityLabel="My profile"
                 onPress={() => (onBack ? onBack() : go("profile"))}
               >
-                <Avatar name={useGame().name} size={44} />
+                <Avatar name={useGame().name} uri={useGame().photo} size={44} />
               </Pressable>
             </View>
           </View>
@@ -311,7 +311,8 @@ function Shell({
           )}
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 function Note({
@@ -516,10 +517,9 @@ function ModeDetails() {
   }
   const currentRoomError = /leave your current room/i.test(error);
   return (
-    <Shell title="The adventure">
+    <Shell title="Home" onBack={enterHome}>
       <View style={[st.artHero, { backgroundColor: m.color }]}>
         <Art mode={m.id} large />
-        <Label>{m.tag}</Label>
         <Title>{m.title}</Title>
       </View>
       <Title small>Here’s the game plan.</Title>
@@ -542,11 +542,7 @@ function ModeDetails() {
               : "3 LIVES · LAST ONE WINS"}
           </Label>
         </View>
-        <Note>
-          {m.id === "battle"
-            ? "Anonymous voting. No self-votes. Shared wins welcome."
-            : "Players accept or reject each photo. Most rejections costs a life."}
-        </Note>
+        {m.id === "battle" && <Note>Anonymous voting. No self-votes. Shared wins welcome.</Note>}
       </Card>
       <Button
         title="Create a room"
@@ -585,10 +581,6 @@ function ModeDetails() {
         />
       )}
       <Button title="Join with a code" secondary onPress={() => go("join")} />
-      <Note>
-        Party rooms connect real players with shared rounds and photo
-        submissions.
-      </Note>
     </Shell>
   );
 }
@@ -625,7 +617,6 @@ function Join() {
     <Shell title="Join your crew">
       <Art mode="album" large />
       <Title>Got an invite?</Title>
-      <Body>Pop in your room code. The adventure is better together.</Body>
       <PartyName />
       <Field
         label="ROOM CODE"
@@ -669,7 +660,6 @@ function Join() {
           onPress={() => go("party")}
         />
       )}
-      <Note>Ask your host for the code shown in their party lobby.</Note>
     </Shell>
   );
 }
@@ -994,7 +984,6 @@ function AddFriend() {
   );
 }
 function Auth({ signup = false }: { signup?: boolean }) {
-  const { setName } = useGame();
   const { signIn, signUp } = useAuth();
   const [name, setLocalName] = useState("");
   const [email, setEmail] = useState("");
@@ -1016,15 +1005,8 @@ function Auth({ signup = false }: { signup?: boolean }) {
           );
           return;
         }
-        setName(name.trim());
       } else {
-        const user = await signIn(email, password);
-        const displayName = user.user_metadata?.display_name;
-        if (typeof displayName === "string" && displayName.trim()) {
-          setName(displayName.trim());
-        } else {
-          setName("Guest");
-        }
+        await signIn(email, password);
       }
       enterHome();
     } catch (e) {
@@ -1143,18 +1125,42 @@ function Reset() {
   );
 }
 function Profile() {
-  const { name, setName } = useGame();
+  const { name, setName, bio, photo, saveBio, savePhoto } = useGame();
   const { signOut, user, loading } = useAuth();
-  const [edit, setEdit] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [editingBio, setEditingBio] = useState(false);
   const [value, setValue] = useState(name);
+  const [bioValue, setBioValue] = useState(bio);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  async function choosePhoto() {
+    setError("");
+    try {
+      if (Platform.OS !== "web") {
+        const permission = await Picker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) throw new Error("Allow photo library access in your device settings.");
+      }
+      const result = await Picker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 1 });
+      if (result.canceled || !result.assets[0]) return;
+      const context = ImageManipulator.manipulate(result.assets[0].uri, { maxWidth: 512, maxHeight: 512 });
+      const image = await context.renderAsync();
+      try {
+        const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
+        if (!saved.base64) throw new Error("Could not prepare this photo.");
+        await savePhoto(`data:image/jpeg;base64,${saved.base64}`);
+      } finally {
+        image.release();
+        context.release();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your photo.");
+    }
+  }
   async function logout() {
     setBusy(true);
     setError("");
     try {
       await signOut();
-      setName("Guest");
       router.replace("/");
     } catch (e) {
       setError(authError(e));
@@ -1163,25 +1169,37 @@ function Profile() {
     }
   }
   return (
-    <Shell title="Your explorer profile">
+    <Shell>
       <View style={st.artHero}>
-        <Avatar name={name} size={104} />
-        <Title>{name}</Title>
-        <Label>ALWAYS UP FOR AN ADVENTURE</Label>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => void choosePhoto()}>
+          <Avatar name={name} uri={photo} size={104} />
+          <View style={{ position: "absolute", right: 0, bottom: 0, backgroundColor: C.white, borderRadius: 16, borderWidth: 1, borderColor: C.green, padding: 5 }}>
+            <Icon name="camera" size={16} />
+          </View>
+        </Pressable>
+        {photo && <Button title="Remove photo" secondary onPress={() => void savePhoto(null).catch(() => setError("Could not save your photo."))} />}
+        {editingName ? (
+          <TextInput accessibilityLabel="Display name" autoFocus maxLength={24} value={value} onChangeText={setValue}
+            onBlur={() => { if (value.trim()) setName(value.trim()); setEditingName(false); }}
+            onSubmitEditing={() => { if (value.trim()) setName(value.trim()); setEditingName(false); }}
+            style={{ fontFamily: F.title, fontSize: 28, color: C.green, textAlign: "center", minWidth: 160 }} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit display name" style={{ borderBottomWidth: 1, borderBottomColor: C.green }} onPress={() => { setValue(name); setEditingName(true); }}>
+            <Title>{name}</Title>
+          </Pressable>
+        )}
+        {editingBio ? (
+          <TextInput accessibilityLabel="Bio" autoFocus maxLength={120} value={bioValue} onChangeText={setBioValue}
+            onBlur={() => { setEditingBio(false); void saveBio(bioValue.trim()).catch(() => setError("Could not save your bio.")); }}
+            onSubmitEditing={() => { setEditingBio(false); void saveBio(bioValue.trim()).catch(() => setError("Could not save your bio.")); }}
+            style={{ fontFamily: F.body, color: C.green, textAlign: "center", minWidth: 200 }} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit bio" style={{ flexDirection: "row", alignItems: "center", gap: 6 }} onPress={() => { setBioValue(bio); setEditingBio(true); }}>
+            <Body>{bio || "Add a bio"}</Body>
+            <Icon name="edit-2" size={14} />
+          </Pressable>
+        )}
       </View>
-      {edit && (
-        <Field label="DISPLAY NAME" value={value} onChangeText={setValue} />
-      )}
-      <Button
-        title={edit ? "Save profile" : "Edit profile"}
-        secondary
-        icon="edit-2"
-        disabled={edit && !value.trim()}
-        onPress={() => {
-          if (edit) setName(value.trim());
-          setEdit(!edit);
-        }}
-      />
       <Button
         title="Settings"
         icon="settings"
@@ -1197,12 +1215,10 @@ function Profile() {
           onPress={() => void logout()}
         />
       ) : (
-        <Button
-          title="Create an account"
-          secondary
-          disabled={loading}
-          onPress={() => go("signup")}
-        />
+        <>
+          <Button title="Create an account" secondary disabled={loading} onPress={() => go("signup")} />
+          <Button title="Sign in" secondary disabled={loading} onPress={() => go("login")} />
+        </>
       )}
       {!!error && <Note error>{error}</Note>}
     </Shell>

@@ -185,10 +185,12 @@ export const Wordmark = ({
 export function Avatar({
   name,
   color,
+  uri,
   size = 42,
 }: {
   name: string;
   color?: string;
+  uri?: string | null;
   size?: number;
 }) {
   return (
@@ -203,13 +205,14 @@ export function Avatar({
         borderColor: C.green,
         alignItems: "center",
         justifyContent: "center",
+        overflow: "hidden",
       }}
     >
-      <Text
-        style={{ fontFamily: F.title, color: C.green, fontSize: size * 0.43 }}
-      >
-        {name.slice(0, 1)}
-      </Text>
+      {uri ? <Image source={{ uri }} style={{ width: "100%", height: "100%" }} /> : (
+        <Text style={{ fontFamily: F.title, color: C.green, fontSize: size * 0.43 }}>
+          {name.slice(0, 1)}
+        </Text>
+      )}
     </View>
   );
 }

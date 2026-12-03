@@ -32,19 +32,15 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await host
       .getByRole("button", { name: "Play Album Hunt", exact: true })
       .click();
-    await expect(host.getByLabel("YOUR PARTY NAME")).not.toHaveValue("", {
-      timeout: 30000,
-    });
-    await host.getByLabel("YOUR PARTY NAME").fill("Browser Host");
+    await host.getByRole("button", { name: "Edit your name" }).click();
+    await host.getByLabel("Your name", { exact: true }).fill("Browser Host");
+    await host.getByLabel("Your name", { exact: true }).press("Tab");
     await host
       .getByRole("button", { name: "Create a room", exact: true })
       .click();
     await expect(host.getByLabel("Party invite code")).toBeVisible({
       timeout: 30000,
     });
-    await expect(
-      host.getByText("Live room updates connected.", { exact: true }),
-    ).toBeVisible({ timeout: 30000 });
     const code = (
       await host.getByLabel("Party invite code").innerText()
     ).trim();
@@ -53,10 +49,9 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await guest
       .getByRole("button", { name: "Join with a room code", exact: true })
       .click();
-    await expect(guest.getByLabel("YOUR PARTY NAME")).not.toHaveValue("", {
-      timeout: 30000,
-    });
-    await guest.getByLabel("YOUR PARTY NAME").fill("Browser Guest");
+    await guest.getByRole("button", { name: "Edit your name" }).click();
+    await guest.getByLabel("Your name", { exact: true }).fill("Browser Guest");
+    await guest.getByLabel("Your name", { exact: true }).press("Tab");
     await guest
       .getByLabel("ROOM CODE", { exact: true })
       .fill(code.toLowerCase());
@@ -79,14 +74,11 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
       guest.getByText("15s per round · 3 lives", { exact: true }),
     ).toBeVisible({ timeout: 30000 });
     await guest
-      .getByRole("button", { name: "Ready / save name", exact: true })
+      .getByRole("button", { name: "Ready Up", exact: true })
       .click();
-    await expect(
-      guest.getByRole("button", {
-        name: "Mark not ready / save name",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(guest.getByRole("button", { name: /Starting in/ })).toBeVisible();
+    await guest.getByRole("button", { name: /Starting in/ }).click();
+    await expect(guest.getByRole("button", { name: "Ready Up", exact: true })).toBeVisible();
     await host
       .getByRole("button", { name: "Done editing", exact: true })
       .click();
@@ -94,9 +86,7 @@ const base = process.env.IHUNT_TEST_URL || "http://localhost:8081";
     await expect(guest.getByLabel("Party invite code")).toHaveText(code, {
       timeout: 30000,
     });
-    await expect(guest.getByLabel("YOUR PARTY NAME")).toHaveValue(
-      "Browser Guest",
-    );
+    await expect(guest.getByRole("button", { name: "Edit your name" })).toHaveText("Browser Guest");
     fs.mkdirSync("preview", { recursive: true });
     await host.screenshot({ path: "preview/party-host.png", fullPage: true });
     await guest.screenshot({ path: "preview/party-guest.png", fullPage: true });

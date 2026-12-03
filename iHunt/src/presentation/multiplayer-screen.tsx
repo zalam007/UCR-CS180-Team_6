@@ -1,11 +1,12 @@
 import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameSounds } from "../application/audio/use-game-sounds";
 import { useGameAudio } from "../application/audio/context";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -19,9 +20,9 @@ import {
   Body,
   Button,
   Card,
+  Icon,
   Label,
   Title,
-  Wordmark,
   s,
 } from "./ui/components";
 import { C, F } from "./ui/theme";
@@ -60,9 +61,6 @@ export default function MultiplayerScreen() {
   }
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.cream }}>
-      <View style={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 8 }}>
-        <Wordmark />
-      </View>
       <ScrollView
         contentContainerStyle={{ padding: 24, paddingTop: 8, gap: 18 }}
         keyboardShouldPersistTaps="handled"
@@ -104,6 +102,8 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const [now, setNow] = useState(Date.now);
   const [photo, setPhoto] = useState<PreparedPhoto | null>(null);
   const ticket = useRef<UploadTicket | null>(null);
+  const autoAttempt = useRef<string | null>(null);
+  const [expandedPhoto, setExpandedPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [uploadStage, setUploadStage] = useState<
@@ -193,7 +193,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     };
   }, [entryKey, round.phase, mediaExpired, mediaRetry]);
 
-  async function act(operation: () => Promise<unknown>) {
+  const act = useCallback(async (operation: () => Promise<unknown>) => {
     setBusy(true);
     setError("");
     try {
@@ -203,7 +203,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     } finally {
       setBusy(false);
     }
-  }
+  }, []);
   async function choose(camera: boolean) {
     await act(async () => {
       if (Platform.OS !== "web") {
@@ -229,11 +229,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       if (!result.canceled && result.assets[0]) {
         const prepared = await preparePhoto(result.assets[0]);
         ticket.current = null;
+        autoAttempt.current = null;
         setPhoto(prepared);
       }
     });
   }
-  async function submit() {
+  const submit = useCallback(async () => {
     if (!photo || busy || seconds === 0) return;
 
     setUploadStage("reserving");
@@ -258,7 +259,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     } finally {
       setUploadStage(null);
     }
-  }
+  }, [photo, busy, seconds, act, round.id, apply, playEffect]);
+  useEffect(() => {
+    if (round.phase !== "submission" || !photo || !eligible || me?.submitted || me?.skipped || busy || seconds > 8 || seconds <= 0 || autoAttempt.current === photo.uri) return;
+    autoAttempt.current = photo.uri;
+    void submit();
+  }, [round.phase, photo, eligible, me?.submitted, me?.skipped, busy, seconds, submit]);
   const request = async (name: string, args: Record<string, unknown>) => {
     apply(await partyRpc<Party>(name, args));
   };
@@ -327,15 +333,13 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
           )}
           {round.phase === "submission" && (
             <>
-              <Title small>
+              {(me?.skipped || me?.submitted || !eligible) && <Title small>
                 {me?.skipped
                   ? "You're sitting this one out."
                   : me?.submitted
                     ? "You're locked in."
-                    : eligible
-                      ? "Find it. Snap it."
-                      : "You're spectating."}
-              </Title>
+                    : "You're spectating."}
+              </Title>}
               <Body>
                 {
                   match.players.filter(
@@ -408,8 +412,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                     </>
                   )}
                   <Body>
-                    Your photo must finish uploading and validating before time
-                    runs out. A submitted photo cannot be replaced.
+                    Selected photos are submitted automatically near the end of the timer. Uploads must finish before time runs out.
                   </Body>
                   {match.mode === "live" && Platform.OS === "web" && (
                     <Body>
@@ -426,16 +429,6 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   can’t submit a photo.
                 </Body>
               )}
-            </>
-          )}
-          {round.phase === "review" && (
-            <>
-              <Title small>Reveal & challenge</Title>
-              <Body>
-                Challenge a photo to have Google Gemini check it against the
-                prompt. Only a clear mismatch costs its owner one life. Uncertain
-                or unavailable reviews keep the photo accepted.
-              </Body>
             </>
           )}
           {round.phase === "voting" && (
@@ -463,13 +456,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 <Label>
                   {entry.author_name || `Entry ${index + 1}`}
                   {entry.is_mine ? " · YOUR PHOTO" : ""}
+                  {match.mode !== "battle" && entry.author_id && ` · ${match.players.find((p) => p.user_id === entry.author_id)?.lives ?? 0} lives`}
                 </Label>
                 {urls[entry.id] ? (
-                  <Image
-                    source={{ uri: urls[entry.id] }}
-                    style={{ width: "100%", height: 240, borderRadius: 14 }}
-                    resizeMode="contain"
-                  />
+                  <Pressable accessibilityRole="button" accessibilityLabel="Enlarge photo" onPress={() => setExpandedPhoto(urls[entry.id])}>
+                    <Image source={{ uri: urls[entry.id] }} style={{ width: "100%", height: 240, borderRadius: 14 }} resizeMode="contain" />
+                  </Pressable>
                 ) : (
                   <Body>Photo unavailable or loading…</Body>
                 )}
@@ -501,6 +493,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   !entry.review_status && (
                     <Button
                       title="Challenge photo"
+                      icon="thumbs-down"
                       secondary
                       disabled={busy || seconds === 0}
                       onPress={() =>
@@ -564,16 +557,16 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
         <Card>
           <Label>THIS ROUND</Label>
           {round.results.map((result) => (
-            <Body key={result.user_id}>
-              {result.display_name}: {result.status}
-              {result.life_lost ? " · −1 life" : ""}
+            <Text key={result.user_id} style={{ fontFamily: F.body, fontSize: 15, lineHeight: 22, color: result.life_lost ? C.error : C.green }}>
+              {result.display_name}: {result.life_lost ? "Lost 1 life" : result.status === "accepted" ? "Photo accepted" : result.status === "missing" ? "No photo submitted" : result.status === "rejected" ? "Photo rejected" : result.status}
+              {result.life_lost && result.status === "missing" ? " · no photo submitted" : result.life_lost && result.status === "rejected" ? " · photo rejected" : ""}
               {result.saved_by === "shield"
                 ? " · shield blocked the life loss"
                 : result.saved_by === "skipRound"
                   ? " · skipped, no life lost"
                   : ""}
               {result.points_added ? ` · +${result.points_added} points` : ""}
-            </Body>
+            </Text>
           ))}
         </Card>
       )}
@@ -616,10 +609,6 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       )}
       {finished && (
         <>
-          <Body>
-            Game photos expire 15 minutes after completion. Automatic cleanup
-            removes due files on its next scheduled run.
-          </Body>
           {host ? (
             <Button
               title="Return to lobby for rematch"
@@ -656,6 +645,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
           })
         }
       />
+      <Modal visible={!!expandedPhoto} transparent animationType="fade" onRequestClose={() => setExpandedPhoto(null)}>
+        <View style={{ flex: 1, backgroundColor: "#000000EE", justifyContent: "center", padding: 24 }}>
+          {expandedPhoto && <Image source={{ uri: expandedPhoto }} style={{ width: "100%", height: "80%" }} resizeMode="contain" />}
+          <Button title="Close photo" secondary onPress={() => setExpandedPhoto(null)} />
+        </View>
+      </Modal>
       <Modal
         visible={!!confirmation}
         transparent
@@ -790,8 +785,6 @@ function GameChat({
       >
         {loading ? (
           <Body>Loading chat…</Body>
-        ) : messages.length === 0 ? (
-          <Body>Say hello to your crew.</Body>
         ) : (
           messages.map((message) => {
             const mine = message.user_id === userId;
@@ -831,24 +824,30 @@ function GameChat({
           })
         )}
       </ScrollView>
-      <TextInput
-        accessibilityLabel="Chat message"
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={() => void send()}
-        placeholder="Type a message..."
-        placeholderTextColor={C.muted}
-        maxLength={CHAT_MAX_LENGTH}
-        returnKeyType="send"
-        style={s.input}
-      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <TextInput
+          accessibilityLabel="Chat message"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={() => void send()}
+          placeholder="Type a message..."
+          placeholderTextColor={C.muted}
+          maxLength={CHAT_MAX_LENGTH}
+          returnKeyType="send"
+          style={[s.input, { flex: 1, minWidth: 0 }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
+          accessibilityState={{ disabled: !draft.trim() || sending, busy: sending }}
+          disabled={!draft.trim() || sending}
+          onPress={() => void send()}
+          style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.green, alignItems: "center", justifyContent: "center", opacity: !draft.trim() || sending ? 0.5 : 1 }}
+        >
+          <Icon name="send" size={20} color={C.cream} />
+        </Pressable>
+      </View>
       {!!error && <Body>{error}</Body>}
-      <Button
-        title="Send message"
-        loading={sending}
-        disabled={!draft.trim() || sending}
-        onPress={() => void send()}
-      />
     </Card>
   );
 }
