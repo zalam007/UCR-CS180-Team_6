@@ -145,7 +145,7 @@ export function Welcome() {
   const logoWidth = Math.min(360, width - 48);
   const taglineSize = Math.min(30, (width - 48) * 0.1);
   return (
-    <SafeAreaView style={st.fixedScreen}>
+    <View style={st.fixedScreen}>
       {backgroundReady && (
         <Image
           source={
@@ -162,6 +162,7 @@ export function Welcome() {
           }}
         />
       )}
+      <SafeAreaView style={{ flex: 1 }}>
       <View
         style={[
           st.welcomeContent,
@@ -217,7 +218,8 @@ export function Welcome() {
           </Pressable>
         </View>
       </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 function Shell({
