@@ -3,6 +3,8 @@ import { useGameMusic } from "../application/audio/use-game-music";
 import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
+import * as Picker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
@@ -14,6 +16,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -280,7 +283,7 @@ function Shell({
                 accessibilityLabel="My profile"
                 onPress={() => (onBack ? onBack() : go("profile"))}
               >
-                <Avatar name={useGame().name} size={44} />
+                <Avatar name={useGame().name} uri={useGame().photo} size={44} />
               </Pressable>
             </View>
           </View>
@@ -683,12 +686,37 @@ function Reset() {
   );
 }
 function Profile() {
-  const { name, setName } = useGame();
+  const { name, setName, bio, photo, saveBio, savePhoto } = useGame();
   const { signOut, user, loading } = useAuth();
-  const [edit, setEdit] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [editingBio, setEditingBio] = useState(false);
   const [value, setValue] = useState(name);
+  const [bioValue, setBioValue] = useState(bio);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  async function choosePhoto() {
+    setError("");
+    try {
+      if (Platform.OS !== "web") {
+        const permission = await Picker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) throw new Error("Allow photo library access in your device settings.");
+      }
+      const result = await Picker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 1 });
+      if (result.canceled || !result.assets[0]) return;
+      const context = ImageManipulator.manipulate(result.assets[0].uri, { maxWidth: 512, maxHeight: 512 });
+      const image = await context.renderAsync();
+      try {
+        const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
+        if (!saved.base64) throw new Error("Could not prepare this photo.");
+        await savePhoto(`data:image/jpeg;base64,${saved.base64}`);
+      } finally {
+        image.release();
+        context.release();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your photo.");
+    }
+  }
   async function logout() {
     setBusy(true);
     setError("");
@@ -704,23 +732,35 @@ function Profile() {
   return (
     <Shell title="Your explorer profile">
       <View style={st.artHero}>
-        <Avatar name={name} size={104} />
-        <Title>{name}</Title>
-        <Label>ALWAYS UP FOR AN ADVENTURE</Label>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => void choosePhoto()}>
+          <Avatar name={name} uri={photo} size={104} />
+          <View style={{ position: "absolute", right: 0, bottom: 0, backgroundColor: C.white, borderRadius: 16, borderWidth: 1, borderColor: C.green, padding: 5 }}>
+            <Icon name="camera" size={16} />
+          </View>
+        </Pressable>
+        {photo && <Button title="Remove photo" secondary onPress={() => void savePhoto(null).catch(() => setError("Could not save your photo."))} />}
+        {editingName ? (
+          <TextInput accessibilityLabel="Display name" autoFocus maxLength={24} value={value} onChangeText={setValue}
+            onBlur={() => { if (value.trim()) setName(value.trim()); setEditingName(false); }}
+            onSubmitEditing={() => { if (value.trim()) setName(value.trim()); setEditingName(false); }}
+            style={{ fontFamily: F.title, fontSize: 28, color: C.green, textAlign: "center", minWidth: 160 }} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit display name" style={{ borderBottomWidth: 1, borderBottomColor: C.green }} onPress={() => { setValue(name); setEditingName(true); }}>
+            <Title>{name}</Title>
+          </Pressable>
+        )}
+        {editingBio ? (
+          <TextInput accessibilityLabel="Bio" autoFocus maxLength={120} value={bioValue} onChangeText={setBioValue}
+            onBlur={() => { setEditingBio(false); void saveBio(bioValue.trim()).catch(() => setError("Could not save your bio.")); }}
+            onSubmitEditing={() => { setEditingBio(false); void saveBio(bioValue.trim()).catch(() => setError("Could not save your bio.")); }}
+            style={{ fontFamily: F.body, color: C.green, textAlign: "center", minWidth: 200 }} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit bio" style={{ flexDirection: "row", alignItems: "center", gap: 6 }} onPress={() => { setBioValue(bio); setEditingBio(true); }}>
+            <Body>{bio || "Add a bio"}</Body>
+            <Icon name="edit-2" size={14} />
+          </Pressable>
+        )}
       </View>
-      {edit && (
-        <Field label="DISPLAY NAME" value={value} onChangeText={setValue} />
-      )}
-      <Button
-        title={edit ? "Save profile" : "Edit profile"}
-        secondary
-        icon="edit-2"
-        disabled={edit && !value.trim()}
-        onPress={() => {
-          if (edit) setName(value.trim());
-          setEdit(!edit);
-        }}
-      />
       <Button
         title="Settings"
         icon="settings"
@@ -736,12 +776,10 @@ function Profile() {
           onPress={() => void logout()}
         />
       ) : (
-        <Button
-          title="Create an account"
-          secondary
-          disabled={loading}
-          onPress={() => go("signup")}
-        />
+        <>
+          <Button title="Create an account" secondary disabled={loading} onPress={() => go("signup")} />
+          <Button title="Sign in" secondary disabled={loading} onPress={() => go("login")} />
+        </>
       )}
       {!!error && <Note error>{error}</Note>}
     </Shell>

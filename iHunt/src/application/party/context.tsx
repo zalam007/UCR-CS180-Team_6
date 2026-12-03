@@ -33,7 +33,7 @@ type PartyContext = {
 };
 const Context = createContext<PartyContext | null>(null);
 const nameKey = "ihunt.party.displayName";
-const makeGuestName = () => `Guest${Math.floor(10000000 + Math.random() * 90000000)}`;
+const makeGuestName = () => `Guest${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`;
 
 export function PartyProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
@@ -48,6 +48,7 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
 
   const displayName = user?.user_metadata?.display_name;
   const identityId = user?.id;
+  const isAnonymous = user?.is_anonymous;
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
@@ -63,15 +64,17 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       const accountName = typeof displayName === "string" ? displayName.trim() : "";
       const storedName = saved?.trim();
-      const resolved = accountName && (!storedName || /^Guest\d{8}$/.test(storedName))
-        ? accountName : storedName || fallback;
+      const migratedName = isAnonymous && /^Guest\d{8}$/.test(storedName ?? "")
+        ? `Guest${storedName!.slice(-3)}` : storedName;
+      const resolved = accountName && (!migratedName || /^Guest(?:\d{3}|\d{8})$/.test(migratedName))
+        ? accountName : migratedName || fallback;
       updateName(resolved);
       if (saved !== resolved) void AsyncStorage.setItem(key, resolved).catch(() => {});
     }).catch(() => {
       if (!cancelled) updateName(fallback);
     });
     return () => { cancelled = true; };
-  }, [authLoading, displayName, identityId]);
+  }, [authLoading, displayName, identityId, isAnonymous]);
 
   const attach = useCallback((snapshot: Party | null) => {
     if (!snapshot) setConnection("live");
