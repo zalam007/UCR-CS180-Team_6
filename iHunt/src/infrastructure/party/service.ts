@@ -79,7 +79,18 @@ export function ensureGuest(): Promise<string> {
     const client = partyClient();
     const existing = await client.auth.getSession();
     if (existing.error) throw existing.error;
-    if (existing.data.session) return existing.data.session.user.id;
+    if (existing.data.session) {
+      const user = existing.data.session.user;
+      if (!user.is_anonymous) return user.id;
+      // A still-valid local JWT can outlive a deleted anonymous Auth user.
+      const verified = await client.auth.getUser();
+      if (!verified.error && verified.data.user) return verified.data.user.id;
+      if (verified.error?.code !== "user_not_found" && verified.error?.code !== "session_not_found") {
+        throw verified.error ?? new Error("Could not verify your guest session.");
+      }
+      const { error: signOutError } = await client.auth.signOut({ scope: "local" });
+      if (signOutError) throw signOutError;
+    }
     const { data, error } = await client.auth.signInAnonymously();
     if (error) throw new Error(partyError(error));
     if (!data.user)

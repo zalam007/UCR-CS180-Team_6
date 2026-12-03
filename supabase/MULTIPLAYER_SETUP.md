@@ -97,6 +97,12 @@ npm run test:game:web
 
 The first three checks are local. The live checks require this setup and use disposable guest identities and test rooms. Avoid repeatedly creating guests in a short period because Supabase limits anonymous signups per IP. Live test files are subject to the same retention policy as other game files.
 
+## Guest account cleanup
+
+Apply `supabase/migrations/20261203000200_guest_cleanup.sql` after the party and multiplayer migrations to schedule guest cleanup every 15 minutes. It removes anonymous users more than 24 hours after creation, up to 100 per run. Registered accounts and anonymous accounts with an email or phone or a pending change are excluded. Guests in unexpired lobbies or active matches, and users who still own Storage objects, are skipped until those references are no longer active. Expired room creator/host references are cleared so match history remains; user-linked records with cascading foreign keys (including chat) are removed with the account. Remaining foreign-key references can delay deletion and are reported in the cron run logs.
+
+This uses account age, not inactivity: a returning guest can lose their identity and locally associated profile after one day even if they recently played. The app creates a new guest when it detects that the old anonymous user was removed. Account cleanup is not active until the migration has been applied to the intended Supabase project and the scheduled job has been verified in Supabase Cron. Check `cron.job_run_details` for failures and the existing photo cleanup job for Storage objects that remain owned by a guest.
+
 The game backend and cleanup code may be implemented locally before these dashboard steps are completed. Until both migrations and the function are deployed and tested, do not assume shared gameplay/media or scheduled cleanup are active.
 
 ## Enable Gemini photo challenges

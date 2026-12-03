@@ -218,9 +218,10 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
     setError("");
   }
 
-  return (
-    <Context.Provider
-      value={{
+  return React.createElement(
+    Context.Provider,
+    {
+      value: {
         party,
         userId,
         name,
@@ -314,10 +315,9 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
           });
           await refresh();
         },
-      }}
-    >
-      {children}
-    </Context.Provider>
+      },
+    },
+    children,
   );
 }
 

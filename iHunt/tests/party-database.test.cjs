@@ -125,6 +125,7 @@ test("party migration enforces room membership and permissions in PostgreSQL", a
           room,
         );
         assert.equal((await snap(users[0], room)).members.length, 2);
+        assert.equal((await snap(users[0], room)).members.find((m) => m.user_id === users[1]).ready, false);
         assert.equal((await rpc(users[1], "public.party_current()")).id, room);
         const otherRoom = await rpc(users[2], "public.party_create($1,$2)", [
           "battle",

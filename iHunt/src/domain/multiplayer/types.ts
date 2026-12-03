@@ -59,6 +59,9 @@ export type MatchSnapshot = {
     phase: "countdown" | "submission" | "review" | "voting" | "summary";
     starts_at: string;
     deadline: string;
+    review_ready?: boolean;
+    review_ready_count?: number;
+    review_eligible_count?: number;
     entries: MatchEntry[];
     my_vote: string | null;
     results: RoundResult[] | null;
