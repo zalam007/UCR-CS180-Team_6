@@ -7,7 +7,7 @@ const { loadTs } = require("./helpers/load-ts.cjs");
 
 test("local and multiplayer difficulty pools contain the same distinct prompts", () => {
   const { promptTiers } = loadTs("src/domain/game/engine.ts");
-  const sql = fs.readFileSync(path.join(__dirname, "../../supabase/migrations/20261203000800_restore_previous_prompts.sql"), "utf8");
+  const sql = fs.readFileSync(path.join(__dirname, "../../supabase/migrations/20261203000900_fun_prompts.sql"), "utf8");
   for (const [tier, pattern] of Object.entries({
     easy: /when 'easy' then array\[([\s\S]*?)\]/,
     medium: /when 'medium' then array\[([\s\S]*?)\]/,
@@ -18,6 +18,6 @@ test("local and multiplayer difficulty pools contain the same distinct prompts",
     const remote = Array.from(match[1].matchAll(/'((?:[^']|'')*)'/g), (item) => item[1].replace(/''/g, "'"));
     assert.deepEqual(remote, promptTiers[tier]);
     assert.equal(new Set(remote).size, remote.length);
-    assert.equal(remote.length, 30);
+    assert.equal(remote.length, 75);
   }
 });
