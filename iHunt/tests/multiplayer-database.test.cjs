@@ -32,6 +32,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       "20261202000200_prompt_difficulty.sql",
       "20261202000300_review_time.sql",
       "20261203000300_review_ready.sql",
+      "20261203000400_more_prompts.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
