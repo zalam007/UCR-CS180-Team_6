@@ -1,14 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import * as Crypto from "expo-crypto";
-import { Text, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
   Avatar,
   Body,
   Button,
   Card,
-  Field,
   Label,
   Title,
   s,
@@ -24,15 +23,32 @@ export const modeNames = {
   battle: "Photo Battle",
 };
 
-export function PartyName() {
+export function PartyName({ onSave }: { onSave?: (value: string) => void } = {}) {
   const { name, setName } = useParty();
-  return (
-    <Field
-      label="YOUR PARTY NAME"
-      value={name}
-      onChangeText={setName}
-      placeholder="Your name (24 characters max)"
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  if (editing) return (
+    <TextInput
+      accessibilityLabel="Your name"
+      autoFocus
+      maxLength={24}
+      value={draft}
+      onChangeText={setDraft}
+      onBlur={() => {
+        const clean = draft.trim();
+        if (clean && clean !== name) {
+          setName(clean);
+          onSave?.(clean);
+        }
+        setEditing(false);
+      }}
+      style={{ color: C.green, fontFamily: F.bold, fontSize: 18, borderBottomWidth: 1, borderColor: C.green, padding: 8 }}
     />
+  );
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Edit your name" onPress={() => { setDraft(name); setEditing(true); }}>
+      <Text style={{ color: C.green, fontFamily: F.bold, fontSize: 18, textDecorationLine: "underline" }}>{name}</Text>
+    </Pressable>
   );
 }
 
@@ -106,11 +122,7 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
     <>
       <Label>{modeNames[party.mode]} · PARTY LOBBY</Label>
       <Title>Gather your crew.</Title>
-      <Body>
-        {connection === "live"
-          ? "Live room updates connected."
-          : "Reconnecting to live updates. Your room is saved."}
-      </Body>
+      {connection !== "live" && <Body>Reconnecting to live updates. Your room is saved.</Body>}
       <Card style={{ backgroundColor: C.green }}>
         <Text style={{ color: C.cream, fontFamily: F.bold }}>ROOM CODE</Text>
         <Text
@@ -135,10 +147,6 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
             })
           }
         />
-        <Text style={{ color: C.cream, fontFamily: F.body }}>
-          Send this code to your friends. They can enter it in Join with a room
-          code.
-        </Text>
       </Card>
       <View style={s.spread}>
         <Label>YOUR CREW</Label>
@@ -155,21 +163,18 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
               <Text style={{ flex: 1, color: C.green, fontFamily: F.bold }}>
                 {member.display_name}
                 {member.user_id === userId ? " (You)" : ""}
+                {member.user_id === party.host_id ? " (Host)" : ""}
               </Text>
             </View>
             <Text style={{ color: C.green, fontFamily: F.body }}>
-              {member.user_id === party.host_id
-                ? "HOST"
-                : member.ready
-                  ? "Ready"
-                  : "Not ready"}
+              {member.ready ? "Readied" : "Not ready"}
             </Text>
           </View>
         ))}
       </Card>
-      <PartyName />
+      <PartyName onSave={(value) => void act(() => ready(!!me?.ready, value))} />
       <Button
-        title={me?.ready ? "Mark not ready / save name" : "Ready / save name"}
+        title={me?.ready ? "Readied" : "Ready Up"}
         loading={busy}
         disabled={expired || !name.trim()}
         onPress={() => void act(() => ready(!me?.ready))}
@@ -215,7 +220,7 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
                 <Button
                   key={value}
                   title={`${value}`}
-                  secondary
+                  secondary={(party.mode === "battle" ? party.rounds : party.lives) !== value}
                   disabled={busy}
                   onPress={() =>
                     void act(() =>
@@ -259,13 +264,8 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
           </>
         )}
       </Card>
-      <Body>
-        {expired
-          ? "This room has expired. Leave it to create a new one."
-          : party.members.length < 2
-            ? "Invite at least one friend to start."
-            : "Everyone must be ready before the host starts."}
-      </Body>
+      {expired ? <Body>This room has expired. Leave it to create a new one.</Body>
+        : party.members.length < 2 ? <Body>Invite at least one friend to start.</Body> : null}
       {host && (
         <Button
           title="Start the hunt"
@@ -290,7 +290,6 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
           }
         />
       )}
-      {!host && <Body>Waiting for the host to start the match.</Body>}
       {!!(actionError || error) && <Body>{actionError || error}</Body>}
       {!!error && (
         <Button
@@ -311,10 +310,6 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
           })
         }
       />
-      <Body>
-        Rooms expire after 24 hours. Closing the tab keeps your place; use Leave
-        room to leave. If the host leaves, the next player becomes host.
-      </Body>
     </>
   );
 }

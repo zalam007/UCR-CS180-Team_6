@@ -402,7 +402,7 @@ function ModeDetails() {
     }
   }
   return (
-    <Shell>
+    <Shell title="Home" onBack={enterHome}>
       <View style={[st.artHero, { backgroundColor: m.color }]}>
         <Art mode={m.id} large />
         <Title>{m.title}</Title>
@@ -427,11 +427,7 @@ function ModeDetails() {
               : "3 LIVES · LAST ONE WINS"}
           </Label>
         </View>
-        <Note>
-          {m.id === "battle"
-            ? "Anonymous voting. No self-votes. Shared wins welcome."
-            : "A missed photo or a confirmed mismatch costs one life. The last player with lives wins."}
-        </Note>
+        {m.id === "battle" && <Note>Anonymous voting. No self-votes. Shared wins welcome.</Note>}
       </Card>
       <Button
         title="Create a room"

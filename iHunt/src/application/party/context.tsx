@@ -23,7 +23,7 @@ type PartyContext = {
   create: (mode: Mode) => Promise<void>;
   join: (code: string) => Promise<void>;
   leave: () => Promise<void>;
-  ready: (ready: boolean) => Promise<void>;
+  ready: (ready: boolean, displayName?: string) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
   setPowerups: (enabled: boolean) => Promise<void>;
   setDifficulty: (difficulty: Difficulty) => Promise<void>;
@@ -235,11 +235,11 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
           setError("");
           setConnection("live");
         },
-        ready: async (value) => {
+        ready: async (value, displayName) => {
           await partyRpc("party_ready", {
             p_room_id: current.current,
             p_ready: value,
-            p_name: name.trim(),
+            p_name: (displayName ?? name).trim(),
           });
           await refresh();
         },
