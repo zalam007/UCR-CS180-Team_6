@@ -62,7 +62,7 @@ Database permissions restrict reads to room members. Validated database function
 
 1. Everyone receives the same prompt and a countdown begins.
 2. Players choose or capture a photo as allowed by the mode, preview it, and submit before the deadline. A sample photo is available in the demo.
-3. In live Album Hunt and Live Hunt, photos are revealed for a twenty-second challenge window. Every valid opponent challenge automatically succeeds for now, rejects the photo, and costs its owner one life at settlement. Missing submissions also cost one life. Repeated challenges cannot multiply the penalty. The solo demo retains its simulated reviews.
+3. In live Album Hunt and Live Hunt, photos are revealed for a twenty-second challenge window. Every valid opponent challenge automatically succeeds for now, rejects the photo, and costs its owner one life at settlement. Missing submissions also cost one life. Repeated challenges cannot multiply the penalty.
 4. In Photo Battle, players vote on anonymous entries. Players cannot vote for their own photo, and each player gets one vote.
 5. The app shows a round summary, continues to the next round, and eventually displays final results. Players can start a rematch in the same demo room.
 
