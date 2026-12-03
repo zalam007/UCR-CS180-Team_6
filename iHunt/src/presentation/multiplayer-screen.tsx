@@ -129,6 +129,23 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const eligible =
     !!me && !me.forfeited && (match.mode === "battle" || me.lives > 0);
   const finished = match.status !== "active";
+  const winnerNames = match.winners.map((id) =>
+    match.players.find((player) => player.user_id === id)?.display_name || "Explorer",
+  ).join(" & ");
+  const losesLifeDuringReview = (playerId: string) =>
+    !finished && match.mode !== "battle" && round.phase === "review" &&
+    round.entries.some((entry) => entry.author_id === playerId && entry.rejected && !entry.shielded) &&
+    !(playerId === userId && match.powerups?.active.includes("shield")) &&
+    !match.players.find((player) => player.user_id === playerId)?.forfeited;
+  const renderLives = (playerId: string) => {
+    const lives = match.players.find((player) => player.user_id === playerId)?.lives ?? 0;
+    return losesLifeDuringReview(playerId) && lives > 0 ? (
+      <Text accessibilityLabel={`${lives} lives reduced to ${lives - 1} lives`} style={{ color: C.error, fontFamily: F.bold }}>
+        <Text style={{ textDecorationLine: "line-through" }}>{lives}</Text>
+        {` → ${lives - 1} lives`}
+      </Text>
+    ) : `${lives} lives`;
+  };
   useGameSounds(match, userId, seconds);
 
   const mediaExpired =
@@ -329,23 +346,16 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       {finished ? (
         <>
           <Title>
-            {match.outcome === "draw"
-              ? "It's a draw!"
-              : match.outcome === "abandoned"
-                ? "Match abandoned"
-                : match.outcome === "shared"
-                  ? "Shared victory!"
-                  : "We have a winner!"}
+            <Text style={{ fontFamily: F.bold }}>
+              {match.outcome === "draw"
+                ? "It's a draw!"
+                : match.outcome === "abandoned"
+                  ? "Match abandoned"
+                  : match.outcome === "shared"
+                    ? `${winnerNames} are the winners!`
+                    : `${winnerNames} is the winner!`}
+            </Text>
           </Title>
-          <Body>
-            {match.winners
-              .map(
-                (id) =>
-                  match.players.find((player) => player.user_id === id)
-                    ?.display_name || "Explorer",
-              )
-              .join(" & ") || "No winner this time."}
-          </Body>
         </>
       ) : (
         <>
@@ -480,7 +490,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 <Label>
                   {entry.author_name || `Entry ${index + 1}`}
                   {entry.is_mine ? " · YOUR PHOTO" : ""}
-                  {match.mode !== "battle" && entry.author_id && ` · ${match.players.find((p) => p.user_id === entry.author_id)?.lives ?? 0} lives`}
+                  {match.mode !== "battle" && entry.author_id && <>{" · "}{renderLives(entry.author_id)}</>}
                 </Label>
                 {urls[entry.id] ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Enlarge photo" onPress={() => setExpandedPhoto(urls[entry.id])}>
@@ -491,8 +501,8 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 )}
                 {entry.rejected && (
                   <Body>
-                    {entry.is_mine && match.powerups?.active.includes("shield")
-                      ? "Rejected — your shield will block the life loss."
+                    {entry.shielded || (entry.is_mine && match.powerups?.active.includes("shield"))
+                      ? "Rejected — shield blocks the life loss."
                       : "Rejected — loses 1 life this round."}
                   </Body>
                 )}
@@ -610,12 +620,12 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                 ? "Left"
                 : match.mode === "battle"
                   ? `${player.score} points`
-                  : `${player.lives} lives${
+                  : <>{renderLives(player.user_id)}{
                       player.skipped &&
                       (round.phase === "submission" || round.phase === "review")
                         ? " · skipping"
                         : ""
-                    }`}
+                    }</>}
             </Body>
           </View>
         ))}
