@@ -35,6 +35,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       "20261203000300_review_ready.sql",
       "20261203000400_more_prompts.sql",
       "20261203000500_skip_review.sql",
+      "20261203000600_round_feedback.sql",
     ]) {
       if (file === "20261202000300_review_time.sql" && reviewSetup === "missing migration") continue;
       if (file === "20261203000300_review_ready.sql" && reviewSetup === "missing constraints") {
@@ -149,7 +150,8 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       assert.equal(game.match.round.review_ready_count, 2);
       assert.equal(game.match.round.phase, "review");
       game = await as(users[2], "public.game_review_ready($1)", [game.match.round.id]);
-      assert.equal(game.match.round.phase, "summary");
+      assert.equal(game.match.round.phase, "countdown");
+      assert.equal(game.match.round_number, 2);
       for (const user of users) await as(user, "public.party_leave($1)", [game.id]);
     });
 
@@ -170,7 +172,8 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       game = await as(users[0], "public.game_review_ready($1)", [game.match.round.id]);
       assert.equal(game.match.round.phase, "review");
       game = await as(users[1], "public.game_review_ready($1)", [game.match.round.id]);
-      assert.equal(game.match.round.phase, "summary");
+      assert.equal(game.match.round.phase, "countdown");
+      assert.equal(game.match.round_number, 2);
       await as(users[0], "public.party_leave($1)", [game.id]);
       await as(users[1], "public.party_leave($1)", [game.id]);
     });
@@ -194,14 +197,47 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       game = await as(users[0], "public.game_review_ready($1)", [game.match.round.id]);
       assert.equal(game.match.round.review_ready_count, 1);
       game = await as(users[1], "public.game_review_ready($1)", [game.match.round.id]);
-      assert.equal(game.match.round.phase, "summary");
-      assert.equal(game.match.round.review_ready_count, 2);
-      assert.equal(game.match.round.entries.find((e) => e.id === entry.id).review_status, "unavailable");
+      assert.equal(game.match.round.phase, "countdown");
+      assert.equal(game.match.round_number, 2);
+      const skipped = (await db.query("select phase, results from private.game_rounds where match_id=$1 and number=1", [game.match.id])).rows[0];
+      assert.equal(skipped.phase, "summary");
+      assert.equal((await db.query("select status from private.game_photo_reviews where review_id=$1", [claim.review_id])).rows[0].status, "unavailable");
       await as(null, "public.game_review_complete($1,'does_not_match','Mismatch')", [claim.review_id], "service_role");
       game = await party(users[0], game.id);
-      assert.equal(game.match.round.results.find((r) => r.user_id === users[0]).life_lost, 0);
+      assert.equal(skipped.results.find((r) => r.user_id === users[0]).life_lost, 0);
+      assert.equal(game.match.players.find((p) => p.user_id === users[0]).lives, 3);
       await as(users[0], "public.party_leave($1)", [game.id]);
       await as(users[1], "public.party_leave($1)", [game.id]);
+    });
+
+    await t.test("skipped results finish elimination matches and preserve shielded lives", async () => {
+      for (const shielded of [false, true]) {
+        let game = await makeRoom("album", 1);
+        game = await start(game);
+        game = await openSubmission(users[0], game);
+        const first = await upload(users[0], game);
+        game = await submit(users[0], game, first);
+        const second = await upload(users[1], game);
+        game = await submit(users[1], game, second);
+        if (shielded) await db.query(
+          "insert into private.game_powerups(match_id,user_id,powerup,dealt_round,used_round) values($1,$2,'shield',1,1)",
+          [game.match.id, users[0]],
+        );
+        const entry = game.match.round.entries.find((e) => e.author_id === users[0]);
+        const claim = await as(users[1], "public.game_challenge($1,$2)", [game.match.round.id, entry.id]);
+        await as(null, "public.game_review_complete($1,'does_not_match','Mismatch')", [claim.review_id], "service_role");
+        game = await party(users[1], game.id);
+        assert.equal(game.match.round.entries.find((e) => e.id === entry.id).shielded, shielded);
+        assert.equal(game.match.players.find((p) => p.user_id === users[0]).lives, 1);
+        game = await as(users[0], "public.game_review_ready($1)", [game.match.round.id]);
+        game = await as(users[1], "public.game_review_ready($1)", [game.match.round.id]);
+        assert.equal(game.match.players.find((p) => p.user_id === users[0]).lives, shielded ? 1 : 0);
+        assert.equal(game.match.status, shielded ? "active" : "finished");
+        if (shielded) assert.equal(game.match.round.phase, "countdown");
+        else assert.deepEqual(game.match.winners, [users[1]]);
+        await as(users[0], "public.party_leave($1)", [game.id]);
+        await as(users[1], "public.party_leave($1)", [game.id]);
+      }
     });
 
     await t.test("all-ready host start is atomic and repeatable", async () => {
@@ -338,6 +374,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
         await deadline(state);
         state = await advance(users[0], state);
         assert.equal(state.match.round.phase, "summary");
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
         assert.equal(
           state.match.players.find((p) => p.user_id === users[0]).lives,
           0,
@@ -434,6 +471,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
           mine.id,
         ]);
         assert.equal(state.match.round.phase, "summary");
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
         assert.ok(state.match.players.every((p) => p.score === 1));
         await deadline(state);
         state = await advance(users[0], state);
@@ -484,6 +522,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
         await deadline(state);
         state = await advance(users[0], state);
         assert.equal(state.match.round.phase, "summary");
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) <= 5000);
         assert.ok(state.match.players.every((p) => p.lives === 0));
         await deadline(state);
         state = await advance(users[1], state);
