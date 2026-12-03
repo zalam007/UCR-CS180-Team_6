@@ -1,5 +1,9 @@
 # Activate the multiplayer game
 
+## Enable Skip review
+
+If Skip review does not update its vote count, check that `public.game_review_ready(p_round_id uuid)` exists in the deployed database. Apply `20261203000300_review_ready.sql` after `20261202000300_review_time.sql`, then apply `20261203000500_skip_review.sql`. The latter makes unanimous votes settle immediately, including spectators, and cancels unfinished AI checks. The app's Refresh game button cannot install missing database functions.
+
 The original lobby migration must already be applied. This setup stays on the Supabase Free plan. Do not rerun the first migration or put server keys into Expo.
 
 ## 1. Add the game tables and private bucket

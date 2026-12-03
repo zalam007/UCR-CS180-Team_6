@@ -106,6 +106,8 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const [expandedPhoto, setExpandedPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [skipPending, setSkipPending] = useState(false);
+  const [skipError, setSkipError] = useState("");
   const [uploadStage, setUploadStage] = useState<
     "reserving" | "uploading" | "validating" | "finalizing" | null
   >(null);
@@ -270,6 +272,26 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const request = async (name: string, args: Record<string, unknown>) => {
     apply(await partyRpc<Party>(name, args));
   };
+  async function skipReview() {
+    if (skipPending || round.review_ready) return;
+    setSkipPending(true);
+    setSkipError("");
+    try {
+      const snapshot = await partyRpc<Party>("game_review_ready", { p_round_id: round.id });
+      const updated = snapshot.match?.round;
+      if (!updated || (updated.id === round.id && updated.phase === "review" && !updated.review_ready)) {
+        throw new Error("The server did not confirm your skip vote. Please retry.");
+      }
+      apply(snapshot);
+    } catch (reason) {
+      const message = partyError(reason);
+      setSkipError(message.includes("database setup is incomplete")
+        ? "Skip review is not enabled on the game server yet."
+        : message);
+    } finally {
+      setSkipPending(false);
+    }
+  }
 
   return (
     <>
@@ -442,16 +464,6 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   : "One vote. No self-votes. Authors are revealed with the results."}
               </Body>
             </>
-          )}
-          {round.phase === "review" && me && !me.forfeited && (
-            <Button
-              title={`Skip review (${round.review_ready_count ?? 0}/${round.review_eligible_count ?? match.players.filter((player) => !player.forfeited).length})`}
-              secondary
-              disabled={busy || seconds === 0 || !!round.review_ready}
-              onPress={() => void act(async () => {
-                apply(await partyRpc<Party>("game_review_ready", { p_round_id: round.id }));
-              })}
-            />
           )}
           {round.phase === "summary" && <Title small>Round results</Title>}
         </>
@@ -639,6 +651,18 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
             <Body>Waiting for the host to return the party to the lobby.</Body>
           )}
         </>
+      )}
+      {!finished && round.phase === "review" && me && !me.forfeited && (
+        <View style={{ gap: 8 }}>
+          <Button
+            title={`${round.review_ready ? "Voted to skip" : "Skip review"} (${round.review_ready_count ?? 0}/${round.review_eligible_count ?? match.players.filter((player) => !player.forfeited).length})`}
+            secondary
+            loading={skipPending}
+            disabled={busy || seconds === 0 || !!round.review_ready}
+            onPress={() => void skipReview()}
+          />
+          {!!skipError && <Text accessibilityLiveRegion="polite" style={{ color: C.error, fontFamily: F.body }}>{skipError}</Text>}
+        </View>
       )}
       <Button
         title={finished ? "Leave room" : "Leave match"}
