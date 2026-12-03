@@ -37,6 +37,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       "20261203000500_skip_review.sql",
       "20261203000600_round_feedback.sql",
       "20261203000700_harder_prompts.sql",
+      "20261203000800_restore_previous_prompts.sql",
     ]) {
       if (file === "20261202000300_review_time.sql" && reviewSetup === "missing migration") continue;
       if (file === "20261203000300_review_ready.sql" && reviewSetup === "missing constraints") {
