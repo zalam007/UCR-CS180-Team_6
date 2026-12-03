@@ -645,10 +645,6 @@ function Auth({ signup = false }: { signup?: boolean }) {
         secondary
         onPress={enterHome}
       />
-      <Note>
-        You can explore as a guest, or use an account to keep your identity
-        across sessions.
-      </Note>
     </Shell>
   );
 }
@@ -698,7 +694,7 @@ function Reset() {
 }
 function Profile() {
   const { name, setName } = useGame();
-  const { signOut } = useAuth();
+  const { signOut, user, loading } = useAuth();
   const [edit, setEdit] = useState(false);
   const [value, setValue] = useState(name);
   const [busy, setBusy] = useState(false);
@@ -742,13 +738,22 @@ function Profile() {
         secondary
         onPress={() => go("settings")}
       />
-      <Button
-        title="Sign out"
-        secondary
-        icon="log-out"
-        loading={busy}
-        onPress={() => void logout()}
-      />
+      {user && !user.is_anonymous ? (
+        <Button
+          title="Sign out"
+          secondary
+          icon="log-out"
+          loading={busy}
+          onPress={() => void logout()}
+        />
+      ) : (
+        <Button
+          title="Create an account"
+          secondary
+          disabled={loading}
+          onPress={() => go("signup")}
+        />
+      )}
       {!!error && <Note error>{error}</Note>}
     </Shell>
   );
@@ -765,7 +770,6 @@ function Settings() {
     toggleEffects,
     setEffectsVolume,
   } = useGameAudio();
-  const { user } = useAuth();
   return (
     <Shell title="Settings">
       <Title>Your way to play.</Title>
@@ -904,16 +908,6 @@ function Settings() {
 
       </Card>
 
-      <Card>
-        <Label>ACCOUNT</Label>
-        {user && !(user as { is_anonymous?: boolean }).is_anonymous ? (
-          <Body>
-            {`Signed in as ${user.email ?? "your iHunt account"}.`}
-          </Body>
-        ) : (
-          <Body>You’re currently playing with a guest account.</Body>
-        )}
-      </Card>
     </Shell>
   );
 }
