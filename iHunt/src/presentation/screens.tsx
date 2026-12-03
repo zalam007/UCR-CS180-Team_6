@@ -31,6 +31,7 @@ import {
   inviteFriend,
   loadFriends,
   loadPartyInvites,
+  removeFriend,
   respondToFriendRequest,
   respondToPartyInvite,
   searchPeople,
@@ -767,6 +768,19 @@ function Friends() {
     }
   }
 
+  async function removeFromCrew(friend: SocialProfile) {
+    setBusy(friend.user_id);
+    setError("");
+    try {
+      await removeFriend(friend.user_id);
+      await refresh();
+    } catch (requestError) {
+      setError(socialError(requestError));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function sendInvite(friend: SocialProfile) {
     if (!party) {
       setError("Create or join a real party room before inviting friends.");
@@ -889,14 +903,26 @@ function Friends() {
               <Text style={st.bold}>{friend.display_name}</Text>
               <Note>@{friend.username}</Note>
             </View>
-            {invite && (
-              <Button
-                title={invited.includes(friend.user_id) ? "Invited" : "Invite"}
-                disabled={invited.includes(friend.user_id)}
-                loading={busy === friend.user_id}
-                onPress={() => void sendInvite(friend)}
-              />
-            )}
+            <View style={{ gap: 6 }}>
+              {invite && (
+                <Button
+                  title={
+                    invited.includes(friend.user_id) ? "Invited" : "Invite"
+                  }
+                  disabled={invited.includes(friend.user_id)}
+                  loading={busy === friend.user_id}
+                  onPress={() => void sendInvite(friend)}
+                />
+              )}
+              {!invite && (
+                <Button
+                  title="Remove"
+                  secondary
+                  loading={busy === friend.user_id}
+                  onPress={() => void removeFromCrew(friend)}
+                />
+              )}
+            </View>
           </View>
         </Card>
       ))}

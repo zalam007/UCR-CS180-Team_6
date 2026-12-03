@@ -73,6 +73,10 @@ export function respondToFriendRequest(requestId: string, accept: boolean) {
   });
 }
 
+export function removeFriend(userId: string) {
+  return partyRpc<void>("friend_remove", { p_user_id: userId });
+}
+
 export function inviteFriend(roomId: string, username: string) {
   return partyRpc<{ id: string; status: "pending" }>("party_invite_create", {
     p_room_id: roomId,
