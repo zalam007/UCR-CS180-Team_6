@@ -38,6 +38,8 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       "20261203000500_skip_review.sql",
       "20261203000600_round_feedback.sql",
       "20261203000700_skip_results.sql",
+      "20261203000800_expand_prompt_pools.sql",
+      "20261203000900_fun_prompts.sql",
     ]) {
       if (file === "20261203000600_round_feedback.sql") {
         advanceBeforeRoundFeedback = (await db.query("select pg_get_functiondef('public.game_advance(uuid,uuid,uuid)'::regprocedure) as definition")).rows[0].definition;
