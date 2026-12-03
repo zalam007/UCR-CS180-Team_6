@@ -1,10 +1,41 @@
 begin;
-alter table public.party_rooms drop constraint party_rooms_review_seconds_check;
+-- Also supports projects where the earlier review-time migration was not applied.
+alter table public.party_rooms add column if not exists review_seconds integer not null default 10;
+alter table private.game_matches add column if not exists review_seconds integer not null default 10;
+alter table public.party_rooms drop constraint if exists party_rooms_review_seconds_check;
 alter table public.party_rooms add constraint party_rooms_review_seconds_check check (review_seconds in (10,15,30,60));
 alter table public.party_rooms alter column review_seconds set default 10;
-alter table private.game_matches drop constraint game_matches_review_seconds_check;
+alter table private.game_matches drop constraint if exists game_matches_review_seconds_check;
 alter table private.game_matches add constraint game_matches_review_seconds_check check (review_seconds in (10,15,30,60));
 alter table private.game_matches alter column review_seconds set default 10;
+
+create or replace function private.game_copy_review_seconds() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  new.review_seconds := (select review_seconds from public.party_rooms where id=new.room_id);
+  return new;
+end;
+$$;
+create or replace trigger game_matches_copy_review_seconds before insert on private.game_matches
+  for each row execute function private.game_copy_review_seconds();
+revoke all on function private.game_copy_review_seconds() from public,anon,authenticated;
+
+do $$
+declare definition text; updated text;
+begin
+  select pg_get_functiondef('public.party_snapshot(uuid)'::regprocedure) into definition;
+  if position('r.review_seconds' in definition)=0 then
+    updated := replace(definition, '''timer'',r.timer', '''review_seconds'',r.review_seconds,''timer'',r.timer');
+    if updated=definition then raise exception 'Could not update party review time'; end if;
+    execute updated;
+  end if;
+  select pg_get_functiondef('public.game_advance(uuid,uuid,uuid)'::regprocedure) into definition;
+  if position('m.review_seconds' in definition)=0 then
+    updated := replace(definition, 'deadline=v_now+interval ''20 seconds''', 'deadline=v_now+case when m.mode=''battle'' then interval ''20 seconds'' else make_interval(secs=>m.review_seconds) end');
+    if updated=definition then raise exception 'Could not update review deadline'; end if;
+    execute updated;
+  end if;
+end;
+$$;
 
 create or replace function public.party_review_seconds(p_room_id uuid,p_seconds integer) returns void language plpgsql security definer set search_path='' as $$
 declare room public.party_rooms;
@@ -61,4 +92,6 @@ end;
 $$;
 revoke all on function public.game_review_ready(uuid) from public,anon,authenticated;
 grant execute on function public.game_review_ready(uuid) to authenticated;
+revoke all on function public.party_review_seconds(uuid,integer) from public,anon,authenticated;
+grant execute on function public.party_review_seconds(uuid,integer) to authenticated;
 commit;

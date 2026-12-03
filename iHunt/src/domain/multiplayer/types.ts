@@ -13,6 +13,7 @@ export type MatchEntry = {
   id: string;
   is_mine: boolean;
   rejected: boolean;
+  shielded?: boolean;
   review_status?: "pending" | "matches" | "does_not_match" | "uncertain" | "unavailable" | null;
   review_reason?: string | null;
   author_id: string | null;
