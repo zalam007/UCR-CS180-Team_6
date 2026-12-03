@@ -1,13 +1,12 @@
 import React, { useState } from "react";
-import { View } from "react-native";
 import { useParty } from "../application/party/context";
-import { powerupInfo, type Powerup } from "../domain/game/engine";
+import type { Powerup } from "../domain/game/engine";
 import type { MatchSnapshot } from "../domain/multiplayer/types";
 import { playPowerup } from "../infrastructure/multiplayer/service";
 import { partyError } from "../infrastructure/party/service";
-import { Body, Button } from "./ui/components";
+import { PowerupTray } from "./powerups-ui";
 
-// Drop <MatchPowerups match={match} /> under the players row on the real match screen.
+// Your powerups on the real match screen. Render <MatchPowerups match={match} /> under the timer card.
 export function MatchPowerups({ match }: { match: MatchSnapshot }) {
   const { party, userId, apply } = useParty();
   const [busy, setBusy] = useState<Powerup | null>(null);
@@ -32,40 +31,33 @@ export function MatchPowerups({ match }: { match: MatchSnapshot }) {
 
   if (!info?.enabled || !me || me.forfeited || (!battle && me.lives <= 0))
     return null;
-  if (phase !== "submission" && phase !== "review") return null;
-  if (info.inventory.length === 0 && info.active.length === 0) return null;
+  if (match.status !== "active") return null;
 
   const active: string[] = info.active;
   const maxLives = party?.lives ?? 3;
-  const inventory = Array.from(new Set(info.inventory));
 
-  // Mirrors the server's rules so invalid taps are disabled up front.
-  const blocked = (pu: Powerup) =>
-    (phase === "review" && (pu === "extraTime" || pu === "skipRound")) ||
-    (pu === "skipRound" && (me.submitted || !!me.skipped)) ||
-    (pu === "shield" && active.includes("shield")) ||
-    (pu === "extraLife" && me.lives >= maxLives);
+  // Mirrors the server's rules so a powerup that can't be used says why instead of failing.
+  const unavailable = (pu: Powerup): string | null => {
+    if (phase !== "submission" && phase !== "review")
+      return "Use it during a round";
+    if ((pu === "extraTime" || pu === "skipRound") && phase !== "submission")
+      return "Only while the hunt is on";
+    if (pu === "skipRound" && me.submitted) return "You already submitted";
+    if (pu === "skipRound" && me.skipped) return "Already skipping";
+    if (pu === "shield" && active.includes("shield")) return "Already active";
+    if (pu === "extraLife" && me.lives >= maxLives)
+      return "Already at full lives";
+    return null;
+  };
 
   return (
-    <View style={{ gap: 8 }}>
-      {active.includes("shield") && <Body>Shield active this round.</Body>}
-      {active.includes("skipRound") && <Body>Sitting out this round.</Body>}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {inventory.map((pu) => {
-          const count = info.inventory.filter((x) => x === pu).length;
-          return (
-            <Button
-              key={pu}
-              secondary
-              title={`${powerupInfo[pu].label}${count > 1 ? ` ×${count}` : ""}`}
-              loading={busy === pu}
-              disabled={busy !== null || blocked(pu)}
-              onPress={() => void play(pu)}
-            />
-          );
-        })}
-      </View>
-      {!!error && <Body>{error}</Body>}
-    </View>
+    <PowerupTray
+      inventory={info.inventory}
+      active={active}
+      unavailable={unavailable}
+      onUse={(pu) => void play(pu)}
+      busy={busy}
+      error={error}
+    />
   );
 }
