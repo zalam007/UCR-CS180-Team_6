@@ -4,7 +4,7 @@ import { useGameAudio } from "../application/audio/context";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
@@ -26,7 +26,23 @@ import { useParty } from "../application/party/context";
 import { type Mode } from "../domain/game/engine";
 
 import { partyError } from "../infrastructure/party/service";
-import { PartyLobby, PartyName } from "./party-components";
+import {
+  ensureProfile,
+  inviteFriend,
+  loadFriends,
+  loadPartyInvites,
+  respondToFriendRequest,
+  respondToPartyInvite,
+  searchPeople,
+  sendFriendRequest,
+  socialConfigured,
+  socialError,
+  type FriendSearchResult,
+  type FriendSnapshot,
+  type PartyInvite,
+  type SocialProfile,
+} from "../infrastructure/social/service";
+import { PartyLobby, PartyName, modeNames } from "./party-components";
 import {
   Art,
   Avatar,
@@ -50,43 +66,43 @@ const modes: {
   tag: string;
   steps: string[];
 }[] = [
-    {
-      id: "album",
-      title: "Album Hunt",
-      desc: "Search your camera roll.",
-      color: "#FFE1BD",
-      tag: "A CAMERA ROLL ADVENTURE",
-      steps: [
-        "Get the same prompt as your friends.",
-        "Find a matching photo in your library.",
-        "Submit, reveal, and defend your find.",
-      ],
-    },
-    {
-      id: "live",
-      title: "Live Hunt",
-      desc: "Get up. Find it. Snap it.",
-      color: "#DFEDCA",
-      tag: "READY, SET, SNAP",
-      steps: [
-        "A fresh prompt starts the countdown.",
-        "Find your subject and take a new photo.",
-        "Beat the clock to keep your lives.",
-      ],
-    },
-    {
-      id: "battle",
-      title: "Photo Battle",
-      desc: "Let the best photo win.",
-      color: "#FFF0B2",
-      tag: "A LITTLE FRIENDLY COMPETITION",
-      steps: [
-        "Choose or capture your best photo.",
-        "Vote anonymously for your favorite.",
-        "Collect votes. Climb to the top.",
-      ],
-    },
-  ];
+  {
+    id: "album",
+    title: "Album Hunt",
+    desc: "Search your camera roll.",
+    color: "#FFE1BD",
+    tag: "A CAMERA ROLL ADVENTURE",
+    steps: [
+      "Get the same prompt as your friends.",
+      "Find a matching photo in your library.",
+      "Submit, reveal, and defend your find.",
+    ],
+  },
+  {
+    id: "live",
+    title: "Live Hunt",
+    desc: "Get up. Find it. Snap it.",
+    color: "#DFEDCA",
+    tag: "READY, SET, SNAP",
+    steps: [
+      "A fresh prompt starts the countdown.",
+      "Find your subject and take a new photo.",
+      "Beat the clock to keep your lives.",
+    ],
+  },
+  {
+    id: "battle",
+    title: "Photo Battle",
+    desc: "Let the best photo win.",
+    color: "#FFF0B2",
+    tag: "A LITTLE FRIENDLY COMPETITION",
+    steps: [
+      "Choose or capture your best photo.",
+      "Vote anonymously for your favorite.",
+      "Collect votes. Climb to the top.",
+    ],
+  },
+];
 const go = (screen: string, params?: Record<string, string>) =>
   router.push({ pathname: "/[page]", params: { page: screen, ...params } });
 const enterHome = () =>
@@ -95,11 +111,9 @@ const enterHome = () =>
 export function Welcome() {
   const { height, width } = useWindowDimensions();
 
-  const [backgroundUri, setBackgroundUri] =
-    useState<string | null>(null);
+  const [backgroundUri, setBackgroundUri] = useState<string | null>(null);
 
-  const [backgroundReady, setBackgroundReady] =
-    useState(Platform.OS === "web");
+  const [backgroundReady, setBackgroundReady] = useState(Platform.OS === "web");
 
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -112,7 +126,7 @@ export function Welcome() {
 
         try {
           const asset = Asset.fromModule(
-            require("../../assets/background.png")
+            require("../../assets/background.png"),
           );
 
           await asset.downloadAsync();
@@ -127,7 +141,7 @@ export function Welcome() {
           if (attempt === 2) {
             console.warn("Welcome background preload failed", error);
           } else {
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await new Promise((resolve) => setTimeout(resolve, 1000));
           }
         }
       }
@@ -323,7 +337,58 @@ function Note({
 export function Home() {
   useGameMusic();
 
-  const { party } = useParty();
+  const { party, joinInvite, userId, name: partyName } = useParty();
+  const [invites, setInvites] = useState<PartyInvite[]>([]);
+  const [inviteBusy, setInviteBusy] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState("");
+
+  const refreshInvites = useCallback(async () => {
+    if (!userId || !socialConfigured()) return;
+    try {
+      await ensureProfile(partyName);
+      setInvites(await loadPartyInvites());
+      setInviteError("");
+    } catch (error) {
+      setInviteError(socialError(error));
+    }
+  }, [partyName, userId]);
+
+  useEffect(() => {
+    const initial = setTimeout(() => void refreshInvites(), 0);
+    const interval = setInterval(() => void refreshInvites(), 15000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [refreshInvites]);
+
+  async function acceptInvite(invite: PartyInvite) {
+    setInviteBusy(invite.id);
+    setInviteError("");
+    try {
+      await joinInvite(invite.id);
+      setInvites((current) => current.filter((item) => item.id !== invite.id));
+      go("party");
+    } catch (error) {
+      setInviteError(socialError(error));
+    } finally {
+      setInviteBusy(null);
+    }
+  }
+
+  async function declineInvite(invite: PartyInvite) {
+    setInviteBusy(invite.id);
+    setInviteError("");
+    try {
+      await respondToPartyInvite(invite.id, false, partyName);
+      setInvites((current) => current.filter((item) => item.id !== invite.id));
+    } catch (error) {
+      setInviteError(socialError(error));
+    } finally {
+      setInviteBusy(null);
+    }
+  }
+
   return (
     <Shell home>
       {party && (
@@ -332,6 +397,43 @@ export function Home() {
           onPress={() => go("party")}
         />
       )}
+      {invites.map((invite) => (
+        <Card key={invite.id} style={{ backgroundColor: "#EAF0DD", gap: 10 }}>
+          <View style={s.row}>
+            <Avatar name={invite.inviter_name} color="#C5D6B1" size={38} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={st.bold} numberOfLines={1} adjustsFontSizeToFit>
+                {invite.inviter_name} invited you to {modeNames[invite.mode]}
+              </Text>
+              <Text style={st.small}>
+                {invite.player_count} players · Room {invite.room_code}
+              </Text>
+            </View>
+          </View>
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Join lobby"
+                icon="arrow-up-right"
+                loading={inviteBusy === invite.id}
+                onPress={() => void acceptInvite(invite)}
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={inviteBusy === invite.id}
+              onPress={() => void declineInvite(invite)}
+              style={{
+                padding: 14,
+                opacity: inviteBusy === invite.id ? 0.5 : 1,
+              }}
+            >
+              <Text style={st.bold}>Decline</Text>
+            </Pressable>
+          </View>
+        </Card>
+      ))}
+      {!!inviteError && <Note error>{inviteError}</Note>}
       <View style={{ flex: 1, gap: 10 }}>
         {modes.map((m) => (
           <Pressable
@@ -400,6 +502,18 @@ function ModeDetails() {
       setBusy(false);
     }
   }
+  async function leaveStaleRoom() {
+    setBusy(true);
+    setError("");
+    try {
+      await party.leaveCurrent();
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const currentRoomError = /leave your current room/i.test(error);
   return (
     <Shell title="The adventure">
       <View style={[st.artHero, { backgroundColor: m.color }]}>
@@ -446,6 +560,14 @@ function ModeDetails() {
       />
       <PartyName />
       {!!error && <Note error>{error}</Note>}
+      {currentRoomError && (
+        <Button
+          title="Leave current room"
+          secondary
+          loading={busy}
+          onPress={() => void leaveStaleRoom()}
+        />
+      )}
       {!!party.error && <Note error>{party.error}</Note>}
       {!!party.error && (
         <Button
@@ -486,6 +608,18 @@ function Join() {
       setBusy(false);
     }
   }
+  async function leaveStaleRoom() {
+    setBusy(true);
+    setError("");
+    try {
+      await party.leaveCurrent();
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const currentRoomError = /leave your current room/i.test(error);
   return (
     <Shell title="Join your crew">
       <Art mode="album" large />
@@ -505,6 +639,14 @@ function Join() {
         onPress={async () => setCode(await Clipboard.getStringAsync())}
       />
       {!!error && <Note error>{error}</Note>}
+      {currentRoomError && (
+        <Button
+          title="Leave current room"
+          secondary
+          loading={busy}
+          onPress={() => void leaveStaleRoom()}
+        />
+      )}
       {!!party.error && <Note error>{party.error}</Note>}
       {!!party.error && (
         <Button
@@ -531,15 +673,297 @@ function Join() {
   );
 }
 function Friends() {
+  const { invite } = useLocalSearchParams<{ invite?: string }>();
+  const { party, name: partyName } = useParty();
+  const [search, setSearch] = useState("");
+  const [results, setResults] = useState<FriendSearchResult[]>([]);
+  const [profile, setProfile] = useState<SocialProfile | null>(null);
+  const [snapshot, setSnapshot] = useState<FriendSnapshot>({
+    friends: [],
+    incoming: [],
+    outgoing: [],
+  });
+  const [invited, setInvited] = useState<string[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    if (!socialConfigured()) {
+      setError(
+        "Friends require the Supabase social migration and app configuration.",
+      );
+      return;
+    }
+    try {
+      const currentProfile = await ensureProfile(partyName);
+      setProfile(currentProfile);
+      setSnapshot(await loadFriends());
+      setError("");
+    } catch (requestError) {
+      setError(socialError(requestError));
+    }
+  }, [partyName]);
+
+  useEffect(() => {
+    const initial = setTimeout(() => void refresh(), 0);
+    const interval = setInterval(() => void refresh(), 15000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    const query = search.trim();
+    if (query.length < 2 || !socialConfigured()) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void searchPeople(query)
+        .then((matches) => {
+          if (!cancelled) setResults(matches);
+        })
+        .catch((requestError) => {
+          if (!cancelled) setError(socialError(requestError));
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  const visibleResults = search.trim().length >= 2 ? results : [];
+
+  async function addFriend(result: FriendSearchResult) {
+    setBusy(result.user_id);
+    setError("");
+    try {
+      await sendFriendRequest(result.username);
+      await refresh();
+      setResults((current) =>
+        current.map((item) =>
+          item.user_id === result.user_id
+            ? { ...item, relationship: "outgoing" }
+            : item,
+        ),
+      );
+    } catch (requestError) {
+      setError(socialError(requestError));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function respond(requestId: string, accept: boolean) {
+    setBusy(requestId);
+    setError("");
+    try {
+      await respondToFriendRequest(requestId, accept);
+      await refresh();
+    } catch (requestError) {
+      setError(socialError(requestError));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendInvite(friend: SocialProfile) {
+    if (!party) {
+      setError("Create or join a real party room before inviting friends.");
+      return;
+    }
+    setBusy(friend.user_id);
+    setError("");
+    try {
+      await inviteFriend(party.id, friend.username);
+      setInvited((current) => [...current, friend.user_id]);
+    } catch (requestError) {
+      setError(socialError(requestError));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <Shell title="Friends">
+    <Shell title={invite ? "Invite your crew" : "Friends"}>
       <Title>Better together.</Title>
-      <Card>
-        <Icon name="users" size={36} />
-        <Title small>No friends yet.</Title>
-        <Body>Play together by sharing a room code with your friends.</Body>
+      <Body>Your next adventure is one invite away.</Body>
+      <Card style={{ backgroundColor: C.pale }}>
+        <Label>YOUR USERNAME</Label>
+        <Title small>{profile ? `@${profile.username}` : "Loading…"}</Title>
+        <Note>Share this username so friends can find you.</Note>
       </Card>
-      <Button title="Join with a room code" secondary onPress={() => go("join")} />
+      <Field
+        label="FIND A FRIEND"
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search username or name"
+      />
+      {!!error && <Note error>{error}</Note>}
+      {snapshot.incoming.length > 0 && (
+        <Card>
+          <Label>FRIEND REQUEST</Label>
+          {snapshot.incoming.map((request) => (
+            <View key={request.id} style={{ gap: 8 }}>
+              <View style={s.row}>
+                <Avatar name={request.display_name} />
+                <View style={{ flex: 1 }}>
+                  <Text style={st.bold}>{request.display_name}</Text>
+                  <Note>@{request.username}</Note>
+                </View>
+              </View>
+              <View style={s.row}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title="Accept"
+                    loading={busy === request.id}
+                    onPress={() => void respond(request.id, true)}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title="Decline"
+                    secondary
+                    disabled={busy === request.id}
+                    onPress={() => void respond(request.id, false)}
+                  />
+                </View>
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
+      {visibleResults.length > 0 && (
+        <>
+          <Label>SEARCH RESULTS</Label>
+          {visibleResults.map((result) => (
+            <Card key={result.user_id}>
+              <View style={s.row}>
+                <Avatar name={result.display_name} color="#BDD9F2" />
+                <View style={{ flex: 1 }}>
+                  <Text style={st.bold}>{result.display_name}</Text>
+                  <Note>@{result.username}</Note>
+                </View>
+                {result.relationship === "friends" ? (
+                  invite ? (
+                    <Button
+                      title={
+                        invited.includes(result.user_id) ? "Invited" : "Invite"
+                      }
+                      disabled={invited.includes(result.user_id)}
+                      loading={busy === result.user_id}
+                      onPress={() => void sendInvite(result)}
+                    />
+                  ) : (
+                    <Note>Friends</Note>
+                  )
+                ) : result.relationship === "outgoing" ? (
+                  <Note>Pending</Note>
+                ) : result.relationship === "incoming" ? (
+                  <Note>Respond below</Note>
+                ) : (
+                  <Button
+                    title="Add friend"
+                    loading={busy === result.user_id}
+                    onPress={() => void addFriend(result)}
+                  />
+                )}
+              </View>
+            </Card>
+          ))}
+        </>
+      )}
+      {search.trim().length >= 2 && !visibleResults.length && (
+        <Card>
+          <Icon name="users" size={36} />
+          <Title small>No explorers found.</Title>
+          <Body>Try another username or display name.</Body>
+        </Card>
+      )}
+      <Label>YOUR CREW · {snapshot.friends.length}</Label>
+      {snapshot.friends.map((friend) => (
+        <Card key={friend.user_id}>
+          <View style={s.row}>
+            <Avatar name={friend.display_name} color="#C5D6B1" />
+            <View style={{ flex: 1 }}>
+              <Text style={st.bold}>{friend.display_name}</Text>
+              <Note>@{friend.username}</Note>
+            </View>
+            {invite && (
+              <Button
+                title={invited.includes(friend.user_id) ? "Invited" : "Invite"}
+                disabled={invited.includes(friend.user_id)}
+                loading={busy === friend.user_id}
+                onPress={() => void sendInvite(friend)}
+              />
+            )}
+          </View>
+        </Card>
+      ))}
+      {snapshot.outgoing.length > 0 && (
+        <Card>
+          <Label>PENDING REQUESTS</Label>
+          {snapshot.outgoing.map((request) => (
+            <View key={request.id} style={s.spread}>
+              <Text style={st.bold}>{request.display_name}</Text>
+              <Note>@{request.username}</Note>
+            </View>
+          ))}
+        </Card>
+      )}
+      <Button
+        title="Add friend"
+        icon="user-plus"
+        secondary
+        onPress={() => go("add-friend")}
+      />
+      <Note>
+        Search by the username shown on your friend&apos;s profile. Invitations
+        join the real Supabase party room.
+      </Note>
+    </Shell>
+  );
+}
+
+function AddFriend() {
+  const [username, setUsername] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { name } = useParty();
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      await ensureProfile(name);
+      await sendFriendRequest(username);
+      setSent(true);
+    } catch (requestError) {
+      setError(socialError(requestError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Shell title="Add friend">
+      <Title>Grow your crew.</Title>
+      <Body>Enter your friend&apos;s exact username, including the @.</Body>
+      <Field
+        label="USERNAME"
+        value={username}
+        onChangeText={setUsername}
+        placeholder="@yourfriend"
+      />
+      {!!error && <Note error>{error}</Note>}
+      <Button
+        title={sent ? "Request sent" : "Send request"}
+        disabled={!username.trim() || sent}
+        loading={busy}
+        onPress={() => void submit()}
+      />
+      <Button title="Back to friends" secondary onPress={() => go("friends")} />
     </Shell>
   );
 }
@@ -820,9 +1244,7 @@ function Settings() {
           </Pressable>
 
           <View style={{ flex: 1, alignItems: "center" }}>
-            <Text style={st.bold}>
-              {Math.round(volume * 100)}%
-            </Text>
+            <Text style={st.bold}>{Math.round(volume * 100)}%</Text>
           </View>
 
           <Pressable
@@ -856,18 +1278,14 @@ function Settings() {
           />
         </View>
 
-        <Body>
-          Sound effects volume: {Math.round(effectsVolume * 100)}%
-        </Body>
+        <Body>Sound effects volume: {Math.round(effectsVolume * 100)}%</Body>
 
         <View style={[s.row, { gap: 12 }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Decrease sound effects volume"
             onPress={() =>
-              setEffectsVolume(
-                Math.round((effectsVolume - 0.1) * 10) / 10
-              )
+              setEffectsVolume(Math.round((effectsVolume - 0.1) * 10) / 10)
             }
             style={{
               backgroundColor: C.cream,
@@ -881,18 +1299,14 @@ function Settings() {
           </Pressable>
 
           <View style={{ flex: 1, alignItems: "center" }}>
-            <Text style={st.bold}>
-              {Math.round(effectsVolume * 100)}%
-            </Text>
+            <Text style={st.bold}>{Math.round(effectsVolume * 100)}%</Text>
           </View>
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Increase sound effects volume"
             onPress={() =>
-              setEffectsVolume(
-                Math.round((effectsVolume + 0.1) * 10) / 10
-              )
+              setEffectsVolume(Math.round((effectsVolume + 0.1) * 10) / 10)
             }
             style={{
               backgroundColor: C.cream,
@@ -905,9 +1319,7 @@ function Settings() {
             <Text style={st.bold}>+</Text>
           </Pressable>
         </View>
-
       </Card>
-
     </Shell>
   );
 }
@@ -916,7 +1328,10 @@ export function Screens({ screen }: { screen: string }) {
     case "party":
       return (
         <Shell title="Party room">
-          <PartyLobby onHome={enterHome} />
+          <PartyLobby
+            onHome={enterHome}
+            onInvite={() => go("friends", { invite: "yes" })}
+          />
         </Shell>
       );
     case "home":
@@ -928,13 +1343,16 @@ export function Screens({ screen }: { screen: string }) {
     case "lobby":
       return (
         <Shell title="Party room">
-          <PartyLobby onHome={enterHome} />
+          <PartyLobby
+            onHome={enterHome}
+            onInvite={() => go("friends", { invite: "yes" })}
+          />
         </Shell>
       );
     case "friends":
       return <Friends />;
     case "add-friend":
-      return <Friends />;
+      return <AddFriend />;
     case "profile":
       return <Profile />;
     case "settings":

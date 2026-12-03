@@ -16,7 +16,11 @@ import {
 import { C, F } from "./ui/theme";
 import { difficultyInfo, type Difficulty } from "../domain/game/engine";
 import { useParty } from "../application/party/context";
-import { partyError, partyRpc, type Party } from "../infrastructure/party/service";
+import {
+  partyError,
+  partyRpc,
+  type Party,
+} from "../infrastructure/party/service";
 
 export const modeNames = {
   album: "Album Hunt",
@@ -36,7 +40,13 @@ export function PartyName() {
   );
 }
 
-export function PartyLobby({ onHome }: { onHome: () => void }) {
+export function PartyLobby({
+  onHome,
+  onInvite,
+}: {
+  onHome: () => void;
+  onInvite: () => void;
+}) {
   const {
     party,
     userId,
@@ -166,6 +176,7 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
             </Text>
           </View>
         ))}
+        <Button title="Invite friends" secondary onPress={onInvite} />
       </Card>
       <PartyName />
       <Button
