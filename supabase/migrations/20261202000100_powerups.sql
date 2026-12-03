@@ -1,4 +1,4 @@
--- Powerups for real party rooms.
+-- Powerups for real party rooms (earned by winning rounds; max 2 held).
 -- Apply AFTER 20261104000200_multiplayer_games.sql and 20261118000100_ai_photo_challenges.sql.
 -- Additive: do not edit earlier migrations. Run once in the Supabase SQL Editor.
 begin;
@@ -47,25 +47,65 @@ begin
 end;
 $$;
 
--- Deal one random powerup to every active player each time a round is created.
--- Photo Battle only gets extraTime: lives never change there.
-create function private.game_deal_powerups() returns trigger
+-- Powerups are EARNED, not dealt. When a round settles, only the round's winner gets one, and nobody can hold
+-- more than 2 (change v_max below to change the limit; keep MAX_POWERUPS in engine.ts the same).
+--   * Album / Live: the first player whose photo was accepted (earliest submission) wins the round's powerup.
+--   * Photo Battle: the player with the most votes wins it (a tie goes to the earlier submission); no votes = none.
+--   * The winner gets one random powerup, unless they already hold the max (then nothing is awarded).
+--   * Extra Life is left out of the draw when the winner is already at full lives.
+--   * Photo Battle only gets extraTime: lives never change there.
+-- game_settle writes settled_at and results in one UPDATE, so a BEFORE trigger can read the results, pick the
+-- winner, and add "powerup_won" / "powerup_full" to the winner's row. Triggers on the same event run
+-- alphabetically: this one ("..._award") runs before the shield/skip refund ("..._saves").
+create function private.game_award_powerup() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare m private.game_matches; v_pool text[];
+declare m private.game_matches; v_winner uuid; v_have integer; v_lives integer;
+  v_pool text[]; v_pick text; v_elem jsonb; v_out jsonb := '[]'::jsonb;
+  v_max constant integer := 2;
 begin
+  if old.settled_at is not null or new.settled_at is null or new.results is null then return new; end if;
   select * into m from private.game_matches where id=new.match_id;
   if not m.powerups then return new; end if;
-  v_pool := case when m.mode='battle' then array['extraTime']
-                 else array['extraLife','extraTime','skipRound','shield'] end;
-  insert into private.game_powerups(match_id,user_id,powerup,dealt_round)
-    select m.id,p.user_id,v_pool[1+floor(random()*cardinality(v_pool))::integer],new.number
-    from private.game_players p
-    where p.match_id=m.id and not p.forfeited and (m.mode='battle' or p.lives>0);
+
+  select r.user_id into v_winner
+  from (
+    select (x->>'user_id')::uuid as user_id, coalesce((x->>'points_added')::integer,0) as pts
+    from jsonb_array_elements(new.results) x
+    where x->>'status'='accepted'
+  ) r
+  join private.game_entries e on e.round_id=new.id and e.user_id=r.user_id
+  where m.mode<>'battle' or r.pts>0
+  order by case when m.mode='battle' then r.pts else 0 end desc, e.submitted_at, r.user_id
+  limit 1;
+  if v_winner is null then return new; end if;
+
+  select count(*) into v_have from private.game_powerups
+    where match_id=m.id and user_id=v_winner and used_round is null;
+
+  if v_have < v_max then
+    v_pool := case when m.mode='battle' then array['extraTime']
+                   else array['extraLife','extraTime','skipRound','shield'] end;
+    select lives into v_lives from private.game_players where match_id=m.id and user_id=v_winner;
+    if m.mode<>'battle' and v_lives >= m.max_lives then v_pool := array_remove(v_pool,'extraLife'); end if;
+    v_pick := v_pool[1+floor(random()*cardinality(v_pool))::integer];
+    insert into private.game_powerups(match_id,user_id,powerup,dealt_round)
+      values(m.id,v_winner,v_pick,new.number);
+  end if;
+
+  for v_elem in select value from jsonb_array_elements(new.results) loop
+    if (v_elem->>'user_id')::uuid = v_winner then
+      v_elem := v_elem || case when v_pick is not null
+        then jsonb_build_object('powerup_won',v_pick)
+        else jsonb_build_object('powerup_full',true) end;
+    end if;
+    v_out := v_out || jsonb_build_array(v_elem);
+  end loop;
+  new.results := v_out;
   return new;
 end;
 $$;
-create trigger game_rounds_deal_powerups after insert on private.game_rounds
-  for each row execute function private.game_deal_powerups();
+create trigger game_rounds_powerup_award before update of settled_at on private.game_rounds
+  for each row execute function private.game_award_powerup();
 
 -- A player who used Skip Round cannot reserve an upload or submit an entry that round.
 create function private.game_block_skipped() returns trigger
@@ -218,7 +258,7 @@ end;
 $$;
 
 -- Private helpers are never callable by clients; the two new RPCs are for signed-in players only.
-revoke all on function private.game_copy_powerups(),private.game_deal_powerups(),
+revoke all on function private.game_copy_powerups(),private.game_award_powerup(),
   private.game_block_skipped(),private.game_apply_powerup_saves() from public,anon,authenticated;
 revoke all on function public.party_powerups(uuid,boolean),public.game_use_powerup(uuid,text) from public,anon,authenticated;
 grant execute on function public.party_powerups(uuid,boolean),public.game_use_powerup(uuid,text) to authenticated;
