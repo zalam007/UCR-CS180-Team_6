@@ -59,7 +59,7 @@ const modes: {
       steps: [
         "Get the same prompt as your friends.",
         "Find a matching photo in your library.",
-        "Submit, reveal, and defend your find.",
+        "Submit your photo before time runs out. Once photos are revealed, challenge any that don't match the prompt.",
       ],
     },
     {
@@ -71,7 +71,7 @@ const modes: {
       steps: [
         "A fresh prompt starts the countdown.",
         "Find your subject and take a new photo.",
-        "Beat the clock to keep your lives.",
+        "Submit your photo before time runs out. Once photos are revealed, challenge any that don't match the prompt.",
       ],
     },
     {
@@ -430,7 +430,7 @@ function ModeDetails() {
         <Note>
           {m.id === "battle"
             ? "Anonymous voting. No self-votes. Shared wins welcome."
-            : "Players accept or reject each photo. Most rejections costs a life."}
+            : "A missed photo or a confirmed mismatch costs one life. The last player with lives wins."}
         </Note>
       </Card>
       <Button
@@ -462,10 +462,6 @@ function ModeDetails() {
         />
       )}
       <Button title="Join with a code" secondary onPress={() => go("join")} />
-      <Note>
-        Party rooms connect real players with shared rounds and photo
-        submissions.
-      </Note>
     </Shell>
   );
 }
