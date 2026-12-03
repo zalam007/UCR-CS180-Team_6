@@ -1,42 +1,15 @@
-/* global __dirname */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
-const ts = require("typescript");
+const { loadTs } = require("./helpers/load-ts.cjs");
 
 function loadChatService({ client, rpc }) {
-  const source = fs.readFileSync(
-    path.join(__dirname, "../src/infrastructure/chat/service.ts"),
-    "utf8",
-  );
-  const code = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
+  return loadTs("src/infrastructure/chat/service.ts", {
+    "../party/service": {
+      partyClient: () => client,
+      partyError: (error) => error.message,
+      partyRpc: rpc,
     },
-  }).outputText;
-  const module = { exports: {} };
-  const partyError = (error) =>
-    error && typeof error === "object" && "message" in error
-      ? String(error.message)
-      : "Could not reach the room. Please retry.";
-
-  vm.runInNewContext(code, {
-    module,
-    exports: module.exports,
-    require: (name) => {
-      if (name === "../party/service") {
-        return { partyClient: () => client, partyError, partyRpc: rpc };
-      }
-      throw new Error(`Unexpected dependency: ${name}`);
-    },
-    Error,
-    Promise,
   });
-
-  return module.exports;
 }
 
 test("sendChatMessage trims the message and calls the secure RPC", async () => {
@@ -110,3 +83,100 @@ test("loadChatMessages requests the current match messages in order", async () =
   assert.deepEqual(calls.at(-1), ["limit", 50]);
   assert.ok(calls.some((call) => call[0] === "eq" && call[2] === "match-id"));
 });
+
+for (const [name, status, expectsError] of [
+  ["channel error", "CHANNEL_ERROR", true],
+  ["timeout", "TIMED_OUT", true],
+  ["closed channel", "CLOSED", true],
+  ["successful subscription", "SUBSCRIBED", false],
+]) {
+  test(`chat handles ${name} and removes its own channel on cleanup`, () => {
+    const errors = [];
+    const removed = [];
+    const channel = {
+      on() {
+        return this;
+      },
+      subscribe(callback) {
+        callback(status);
+        return this;
+      },
+    };
+    const { subscribeToChat } = loadChatService({
+      client: {
+        channel: () => channel,
+        removeChannel: (value) => removed.push(value),
+      },
+    });
+    const cleanup = subscribeToChat("match", assert.fail, (error) =>
+      errors.push(error.message),
+    );
+    assert.deepEqual(
+      errors,
+      expectsError ? ["Chat connection was lost. Please retry."] : [],
+    );
+    cleanup();
+    assert.deepEqual(removed, [channel]);
+  });
+}
+
+test("chat subscribes to inserts for the current match and passes the new message through", () => {
+  const message = { id: "new", body: "Ready?" };
+  let handleInsert;
+  const channel = {
+    on(event, filter, callback) {
+      assert.equal(event, "postgres_changes");
+      assert.deepEqual(filter, {
+        event: "INSERT",
+        schema: "public",
+        table: "game_chat_messages",
+        filter: "match_id=eq.match",
+      });
+      handleInsert = callback;
+      return this;
+    },
+    subscribe() {
+      return this;
+    },
+  };
+  const { subscribeToChat } = loadChatService({
+    client: {
+      channel(name) {
+        assert.equal(name, "game-chat:match");
+        return channel;
+      },
+    },
+  });
+  const delivered = [];
+  subscribeToChat("match", (item) => delivered.push(item));
+  handleInsert({ new: message });
+  assert.deepEqual(delivered, [message]);
+});
+
+for (const [name, result] of [
+  ["missing rows", { data: null, error: null }],
+  ["a query failure", { data: null, error: new Error("Room unavailable") }],
+]) {
+  test(`chat history handles ${name}`, async () => {
+    const query = {
+      select() {
+        return this;
+      },
+      eq() {
+        return this;
+      },
+      order() {
+        return this;
+      },
+      limit: async () => result,
+    };
+    const { loadChatMessages } = loadChatService({
+      client: { from: () => query },
+    });
+    if (result.error) {
+      await assert.rejects(loadChatMessages("match"), /Room unavailable/);
+    } else {
+      assert.deepEqual(await loadChatMessages("match"), []);
+    }
+  });
+}
