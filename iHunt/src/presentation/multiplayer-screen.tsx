@@ -134,6 +134,9 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
     now + offset >= Date.parse(match.media_expires_at);
   const host = party.host_id === userId;
   const entryKey = round.entries.map((entry) => entry.id).join(",");
+  const reviewReady = round.phase === "review" && (round.review_eligible_count ?? 0) > 0 &&
+    round.review_ready_count === round.review_eligible_count &&
+    !round.entries.some((entry) => entry.review_status === "pending");
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 250);
@@ -143,7 +146,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   useEffect(() => {
     if (
       finished ||
-      seconds > 0 ||
+      (seconds > 0 && !reviewReady) ||
       advancing.current.pending ||
       now < advancing.current.next
     )
@@ -166,7 +169,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
       .finally(() => {
         advancing.current.pending = false;
       });
-  }, [now, seconds, finished, party.id, match.id, round.id, apply]);
+  }, [now, seconds, finished, party.id, match.id, round.id, apply, reviewReady]);
 
   useEffect(() => {
     if (!entryKey || mediaExpired) return;
@@ -440,6 +443,19 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
                   : "One vote. No self-votes. Authors are revealed with the results."}
               </Body>
             </>
+          )}
+          {round.phase === "review" && eligible && (
+            <Button
+              title={round.review_ready ? "Waiting for players" : "New round"}
+              secondary
+              disabled={busy || seconds === 0 || !!round.review_ready}
+              onPress={() => void act(async () => {
+                apply(await partyRpc<Party>("game_review_ready", { p_round_id: round.id }));
+              })}
+            />
+          )}
+          {round.phase === "review" && (round.review_eligible_count ?? 0) > 0 && (
+            <Body>{round.review_ready_count ?? 0}/{round.review_eligible_count} players ready for the next round</Body>
           )}
           {round.phase === "summary" && <Title small>Round results</Title>}
         </>

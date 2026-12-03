@@ -298,8 +298,8 @@ export function PartyLobby({
               <>
                 <Label>REVIEW TIME</Label>
                 <View style={s.row}>
-                  {[15, 30, 60].map((seconds) => (
-                    <Button key={seconds} title={`${seconds}s`} secondary={(party.review_seconds ?? 15) !== seconds}
+                  {[10, 15, 30, 60].map((seconds) => (
+                    <Button key={seconds} title={`${seconds}s`} secondary={(party.review_seconds ?? 10) !== seconds}
                       disabled={busy} onPress={() => void act(() => setReviewTime(seconds))} />
                   ))}
                 </View>
