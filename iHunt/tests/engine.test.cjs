@@ -1,14 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const ts = require("typescript");
-const fs = require("fs");
-const vm = require("vm");
-const code = ts.transpileModule(fs.readFileSync("src/domain/game/engine.ts", "utf8"), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText;
-const m = { exports: {} };
-vm.runInNewContext(code, { module: m, exports: m.exports, Date, Math });
-const { createGame: createBaseGame, reduceGame } = m.exports;
+const { loadTs } = require("./helpers/load-ts.cjs");
+const { createGame: createBaseGame, reduceGame } = loadTs("src/domain/game/engine.ts");
 // Multiplayer mechanics use an explicit roster supplied by the test.
 function createGame(mode) {
   const game = createBaseGame(mode);
