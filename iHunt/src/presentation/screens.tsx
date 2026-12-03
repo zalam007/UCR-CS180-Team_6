@@ -544,7 +544,6 @@ function Friends() {
   );
 }
 function Auth({ signup = false }: { signup?: boolean }) {
-  const { setName } = useGame();
   const { signIn, signUp } = useAuth();
   const [name, setLocalName] = useState("");
   const [email, setEmail] = useState("");
@@ -566,15 +565,8 @@ function Auth({ signup = false }: { signup?: boolean }) {
           );
           return;
         }
-        setName(name.trim());
       } else {
-        const user = await signIn(email, password);
-        const displayName = user.user_metadata?.display_name;
-        if (typeof displayName === "string" && displayName.trim()) {
-          setName(displayName.trim());
-        } else {
-          setName("Guest");
-        }
+        await signIn(email, password);
       }
       enterHome();
     } catch (e) {
@@ -704,7 +696,6 @@ function Profile() {
     setError("");
     try {
       await signOut();
-      setName("Guest");
       router.replace("/");
     } catch (e) {
       setError(authError(e));

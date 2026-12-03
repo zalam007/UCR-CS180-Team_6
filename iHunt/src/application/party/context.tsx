@@ -33,31 +33,45 @@ type PartyContext = {
 };
 const Context = createContext<PartyContext | null>(null);
 const nameKey = "ihunt.party.displayName";
+const makeGuestName = () => `Guest${Math.floor(10000000 + Math.random() * 90000000)}`;
 
 export function PartyProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
   const [party, setParty] = useState<Party | null>(null);
   const current = useRef<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
-  const [name, updateName] = useState("Guest");
+  const [name, updateName] = useState(makeGuestName);
   const [connection, setConnection] =
     useState<PartyContext["connection"]>("connecting");
   const [error, setError] = useState("");
   const mounted = useRef(true);
 
   const displayName = user?.user_metadata?.display_name;
+  const identityId = user?.id;
   useEffect(() => {
     if (authLoading) return;
     let cancelled = false;
-    void AsyncStorage.getItem(nameKey).then((saved) => {
+    if (!identityId) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) updateName(makeGuestName());
+      });
+      return () => { cancelled = true; };
+    }
+    const key = `${nameKey}.${identityId}`;
+    const fallback = makeGuestName();
+    void AsyncStorage.getItem(key).then((saved) => {
       if (cancelled) return;
       const accountName = typeof displayName === "string" ? displayName.trim() : "";
-      updateName(accountName || saved?.trim() || "Guest");
+      const storedName = saved?.trim();
+      const resolved = accountName && (!storedName || /^Guest\d{8}$/.test(storedName))
+        ? accountName : storedName || fallback;
+      updateName(resolved);
+      if (saved !== resolved) void AsyncStorage.setItem(key, resolved).catch(() => {});
     }).catch(() => {
-      if (!cancelled) updateName("Guest");
+      if (!cancelled) updateName(fallback);
     });
     return () => { cancelled = true; };
-  }, [authLoading, displayName]);
+  }, [authLoading, displayName, identityId]);
 
   const attach = useCallback((snapshot: Party | null) => {
     if (!snapshot) setConnection("live");
@@ -203,7 +217,7 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
         error,
         setName: (value) => {
           updateName(value);
-          void AsyncStorage.setItem(nameKey, value).catch(() => {});
+          if (user) void AsyncStorage.setItem(`${nameKey}.${user.id}`, value).catch(() => {});
         },
         retry,
         refresh,
