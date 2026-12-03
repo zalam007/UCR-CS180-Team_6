@@ -184,7 +184,7 @@ export const Wordmark = ({
 );
 export function Avatar({
   name,
-  color = C.yellow,
+  color,
   size = 42,
 }: {
   name: string;
@@ -198,7 +198,7 @@ export function Avatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: color,
+        backgroundColor: color ?? "#ffdc7d",
         borderWidth: 2,
         borderColor: C.green,
         alignItems: "center",
