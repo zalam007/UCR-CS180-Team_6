@@ -29,6 +29,7 @@ type PartyContext = {
   join: (code: string) => Promise<void>;
   joinInvite: (inviteId: string) => Promise<void>;
   leave: () => Promise<void>;
+  leaveCurrent: () => Promise<void>;
   ready: (ready: boolean, displayName?: string) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
   setReviewTime: (seconds: number) => Promise<void>;

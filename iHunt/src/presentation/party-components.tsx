@@ -27,6 +27,24 @@ export const modeNames = {
   battle: "Photo Battle",
 };
 
+export function GameNameField() {
+  const { name, setName } = useParty();
+  return (
+    <View style={{ gap: 8 }}>
+      <Label>GAME NAME</Label>
+      <TextInput
+        accessibilityLabel="Game name"
+        value={name}
+        onChangeText={setName}
+        maxLength={24}
+        placeholder="Your game name"
+        placeholderTextColor={C.muted}
+        style={s.input}
+      />
+    </View>
+  );
+}
+
 export function PartyName({ onSave }: { onSave?: (value: string) => void } = {}) {
   const { name, setName } = useParty();
   const [editing, setEditing] = useState(false);
