@@ -30,7 +30,7 @@ const { chromium } = require("@playwright/test");
   await page
     .getByRole("button", { name: "Play Album Hunt", exact: true })
     .click();
-  await page.getByText("The adventure", { exact: true }).waitFor();
+  await page.getByText("Create a room", { exact: true }).waitFor();
   await page.screenshot({ path: "preview/mode.png", fullPage: true });
   await page.getByRole("button", { name: "Go back" }).click();
   await page.getByLabel("My profile", { exact: true }).click();

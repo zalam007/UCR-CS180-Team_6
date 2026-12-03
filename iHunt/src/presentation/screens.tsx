@@ -50,7 +50,6 @@ const modes: {
   title: string;
   desc: string;
   color: string;
-  tag: string;
   steps: string[];
 }[] = [
     {
@@ -58,7 +57,6 @@ const modes: {
       title: "Album Hunt",
       desc: "Search your camera roll.",
       color: "#FFE1BD",
-      tag: "A CAMERA ROLL ADVENTURE",
       steps: [
         "Get the same prompt as your friends.",
         "Find a matching photo in your library.",
@@ -70,7 +68,6 @@ const modes: {
       title: "Live Hunt",
       desc: "Get up. Find it. Snap it.",
       color: "#DFEDCA",
-      tag: "READY, SET, SNAP",
       steps: [
         "A fresh prompt starts the countdown.",
         "Find your subject and take a new photo.",
@@ -82,7 +79,6 @@ const modes: {
       title: "Photo Battle",
       desc: "Let the best photo win.",
       color: "#FFF0B2",
-      tag: "A LITTLE FRIENDLY COMPETITION",
       steps: [
         "Choose or capture your best photo.",
         "Vote anonymously for your favorite.",
@@ -406,10 +402,9 @@ function ModeDetails() {
     }
   }
   return (
-    <Shell title="The adventure">
+    <Shell>
       <View style={[st.artHero, { backgroundColor: m.color }]}>
         <Art mode={m.id} large />
-        <Label>{m.tag}</Label>
         <Title>{m.title}</Title>
       </View>
       <Title small>Here’s the game plan.</Title>
@@ -491,7 +486,6 @@ function Join() {
     <Shell title="Join your crew">
       <Art mode="album" large />
       <Title>Got an invite?</Title>
-      <Body>Pop in your room code. The adventure is better together.</Body>
       <PartyName />
       <Field
         label="ROOM CODE"
@@ -527,7 +521,6 @@ function Join() {
           onPress={() => go("party")}
         />
       )}
-      <Note>Ask your host for the code shown in their party lobby.</Note>
     </Shell>
   );
 }
@@ -730,7 +723,7 @@ function Profile() {
     }
   }
   return (
-    <Shell title="Your explorer profile">
+    <Shell>
       <View style={st.artHero}>
         <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => void choosePhoto()}>
           <Avatar name={name} uri={photo} size={104} />
