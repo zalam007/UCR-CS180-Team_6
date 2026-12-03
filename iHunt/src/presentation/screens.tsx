@@ -502,6 +502,18 @@ function ModeDetails() {
       setBusy(false);
     }
   }
+  async function leaveStaleRoom() {
+    setBusy(true);
+    setError("");
+    try {
+      await party.leaveCurrent();
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const currentRoomError = /leave your current room/i.test(error);
   return (
     <Shell title="The adventure">
       <View style={[st.artHero, { backgroundColor: m.color }]}>
@@ -548,6 +560,14 @@ function ModeDetails() {
       />
       <PartyName />
       {!!error && <Note error>{error}</Note>}
+      {currentRoomError && (
+        <Button
+          title="Leave current room"
+          secondary
+          loading={busy}
+          onPress={() => void leaveStaleRoom()}
+        />
+      )}
       {!!party.error && <Note error>{party.error}</Note>}
       {!!party.error && (
         <Button
@@ -588,6 +608,18 @@ function Join() {
       setBusy(false);
     }
   }
+  async function leaveStaleRoom() {
+    setBusy(true);
+    setError("");
+    try {
+      await party.leaveCurrent();
+    } catch (e) {
+      setError(partyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const currentRoomError = /leave your current room/i.test(error);
   return (
     <Shell title="Join your crew">
       <Art mode="album" large />
@@ -607,6 +639,14 @@ function Join() {
         onPress={async () => setCode(await Clipboard.getStringAsync())}
       />
       {!!error && <Note error>{error}</Note>}
+      {currentRoomError && (
+        <Button
+          title="Leave current room"
+          secondary
+          loading={busy}
+          onPress={() => void leaveStaleRoom()}
+        />
+      )}
       {!!party.error && <Note error>{party.error}</Note>}
       {!!party.error && (
         <Button

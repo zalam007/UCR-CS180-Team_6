@@ -29,6 +29,7 @@ type PartyContext = {
   join: (code: string) => Promise<void>;
   joinInvite: (inviteId: string) => Promise<void>;
   leave: () => Promise<void>;
+  leaveCurrent: () => Promise<void>;
   ready: (ready: boolean) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
   setPowerups: (enabled: boolean) => Promise<void>;
@@ -242,7 +243,25 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
         },
         leave: async () => {
           if (!current.current) return;
-          await partyRpc("party_leave", { p_room_id: current.current });
+          const roomId = current.current;
+          await partyRpc("party_leave", { p_room_id: roomId });
+          attach(null);
+          setError("");
+          setConnection("live");
+        },
+        leaveCurrent: async () => {
+          let roomId = current.current;
+          if (!roomId) {
+            const snapshot = await partyRpc<Party | null>("party_current");
+            roomId = snapshot?.id ?? null;
+          }
+          if (!roomId) {
+            attach(null);
+            setError("");
+            setConnection("live");
+            return;
+          }
+          await partyRpc("party_leave", { p_room_id: roomId });
           attach(null);
           setError("");
           setConnection("live");
