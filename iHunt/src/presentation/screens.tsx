@@ -232,9 +232,7 @@ function Shell({
   onBack?: () => void;
 }) {
   return (
-    <SafeAreaView
-      style={home ? st.fixedScreen : { flex: 1, backgroundColor: C.cream }}
-    >
+    <View style={st.fixedScreen}>
       {home && (
         <Image
           source={require("../../assets/background.png")}
@@ -244,6 +242,7 @@ function Shell({
           pointerEvents="none"
         />
       )}
+      <SafeAreaView style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
@@ -296,7 +295,8 @@ function Shell({
           )}
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 function Note({
