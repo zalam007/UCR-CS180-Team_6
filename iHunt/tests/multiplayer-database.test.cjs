@@ -33,6 +33,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       "20261202000300_review_time.sql",
       "20261203000300_review_ready.sql",
       "20261203000400_more_prompts.sql",
+      "20261203000500_skip_review.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
@@ -124,6 +125,29 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       ]);
     let state, a, b;
 
+    await t.test("skip review counts every remaining player including spectators", async () => {
+      let game = await makeRoom("album", 3);
+      await as(users[2], "public.party_join($1,'Third')", [game.code]);
+      await as(users[2], "public.party_ready($1,true,'Third')", [game.id]);
+      game = await party(users[0], game.id);
+      game = await start(game);
+      await db.query("update private.game_players set lives=0 where match_id=$1 and user_id=$2", [game.match.id, users[2]]);
+      game = await openSubmission(users[0], game);
+      const first = await upload(users[0], game);
+      game = await submit(users[0], game, first);
+      const second = await upload(users[1], game);
+      game = await submit(users[1], game, second);
+      assert.equal(game.match.round.review_eligible_count, 3);
+      game = await as(users[0], "public.game_review_ready($1)", [game.match.round.id]);
+      assert.equal(game.match.round.review_ready_count, 1);
+      game = await as(users[1], "public.game_review_ready($1)", [game.match.round.id]);
+      assert.equal(game.match.round.review_ready_count, 2);
+      assert.equal(game.match.round.phase, "review");
+      game = await as(users[2], "public.game_review_ready($1)", [game.match.round.id]);
+      assert.equal(game.match.round.phase, "summary");
+      for (const user of users) await as(user, "public.party_leave($1)", [game.id]);
+    });
+
     await t.test("review ends immediately when all players choose the next round", async () => {
       let game = await makeRoom("album", 3);
       await as(users[0], "public.party_review_seconds($1,10)", [game.id]);
@@ -146,7 +170,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       await as(users[1], "public.party_leave($1)", [game.id]);
     });
 
-    await t.test("all active players can end review early without cutting off an AI check", async () => {
+    await t.test("unanimous skip immediately settles and ignores unfinished AI checks", async () => {
       let game = await makeRoom("album", 3);
       assert.equal(game.review_seconds, 10);
       game = await start(game);
@@ -165,12 +189,12 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       game = await as(users[0], "public.game_review_ready($1)", [game.match.round.id]);
       assert.equal(game.match.round.review_ready_count, 1);
       game = await as(users[1], "public.game_review_ready($1)", [game.match.round.id]);
-      assert.equal(game.match.round.phase, "review");
-      assert.equal(game.match.round.review_ready_count, 2);
-      await as(null, "public.game_review_complete($1,'does_not_match','Mismatch')", [claim.review_id], "service_role");
-      game = await advance(users[0], game);
       assert.equal(game.match.round.phase, "summary");
-      assert.equal(game.match.round.results.find((r) => r.user_id === users[0]).life_lost, 1);
+      assert.equal(game.match.round.review_ready_count, 2);
+      assert.equal(game.match.round.entries.find((e) => e.id === entry.id).review_status, "unavailable");
+      await as(null, "public.game_review_complete($1,'does_not_match','Mismatch')", [claim.review_id], "service_role");
+      game = await party(users[0], game.id);
+      assert.equal(game.match.round.results.find((r) => r.user_id === users[0]).life_lost, 0);
       await as(users[0], "public.party_leave($1)", [game.id]);
       await as(users[1], "public.party_leave($1)", [game.id]);
     });

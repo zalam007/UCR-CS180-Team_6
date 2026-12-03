@@ -135,8 +135,7 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
   const host = party.host_id === userId;
   const entryKey = round.entries.map((entry) => entry.id).join(",");
   const reviewReady = round.phase === "review" && (round.review_eligible_count ?? 0) > 0 &&
-    round.review_ready_count === round.review_eligible_count &&
-    !round.entries.some((entry) => entry.review_status === "pending");
+    round.review_ready_count === round.review_eligible_count;
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 250);
@@ -444,18 +443,15 @@ function MatchRound({ match, party }: { match: MatchSnapshot; party: Party }) {
               </Body>
             </>
           )}
-          {round.phase === "review" && eligible && (
+          {round.phase === "review" && me && !me.forfeited && (
             <Button
-              title={round.review_ready ? "Waiting for players" : "New round"}
+              title={`Skip review (${round.review_ready_count ?? 0}/${round.review_eligible_count ?? match.players.filter((player) => !player.forfeited).length})`}
               secondary
               disabled={busy || seconds === 0 || !!round.review_ready}
               onPress={() => void act(async () => {
                 apply(await partyRpc<Party>("game_review_ready", { p_round_id: round.id }));
               })}
             />
-          )}
-          {round.phase === "review" && (round.review_eligible_count ?? 0) > 0 && (
-            <Body>{round.review_ready_count ?? 0}/{round.review_eligible_count} players ready for the next round</Body>
           )}
           {round.phase === "summary" && <Title small>Round results</Title>}
         </>

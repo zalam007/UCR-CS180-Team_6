@@ -191,17 +191,6 @@ export function PowerupTray({
         )}
       </View>
 
-      <Text
-        style={{
-          fontFamily: F.body,
-          color: C.muted,
-          fontSize: 11,
-          lineHeight: 16,
-        }}
-      >
-        Only the round winner earns a powerup: the first correct photo, or most
-        votes in Photo Battle. You can hold up to {MAX_POWERUPS}.
-      </Text>
       {!!error && (
         <Text style={{ fontFamily: F.body, color: C.error, fontSize: 12 }}>
           {error}
