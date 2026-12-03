@@ -61,6 +61,7 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
     name,
     ready,
     settings,
+    setReviewTime,
     setPowerups,
     setDifficulty,
     leave,
@@ -264,6 +265,17 @@ export function PartyLobby({ onHome }: { onHome: () => void }) {
                 />
               ))}
             </View>
+            {party.mode !== "battle" && (
+              <>
+                <Label>REVIEW TIME</Label>
+                <View style={s.row}>
+                  {[15, 30, 60].map((seconds) => (
+                    <Button key={seconds} title={`${seconds}s`} secondary={(party.review_seconds ?? 15) !== seconds}
+                      disabled={busy} onPress={() => void act(() => setReviewTime(seconds))} />
+                  ))}
+                </View>
+              </>
+            )}
             <Label>POWERUPS</Label>
             <View style={s.row}>
               {[true, false].map((on) => (

@@ -17,6 +17,7 @@ export type Party = {
   match?: MatchSnapshot | null;
   received_at?: number;
   timer: number;
+  review_seconds: number;
   lives: number;
   rounds: number;
   powerups: boolean;

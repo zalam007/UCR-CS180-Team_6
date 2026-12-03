@@ -28,6 +28,9 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       "20261104000200_multiplayer_games.sql",
       "20261118000100_ai_photo_challenges.sql",
       "20261202000100_game_chat.sql",
+      "20261202000100_powerups.sql",
+      "20261202000200_prompt_difficulty.sql",
+      "20261202000300_review_time.sql",
     ]) {
       await db.exec(
         fs.readFileSync(
@@ -121,6 +124,14 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
 
     await t.test("all-ready host start is atomic and repeatable", async () => {
       state = await makeRoom("album");
+      assert.equal(state.review_seconds, 15);
+      await assert.rejects(as(users[1], "public.party_review_seconds($1,30)", [state.id]), /Only the host/);
+      await assert.rejects(as(users[0], "public.party_review_seconds($1,20)", [state.id]), /valid review time/);
+      await as(users[0], "public.party_review_seconds($1,30)", [state.id]);
+      state = await party(users[0], state.id);
+      assert.equal(state.review_seconds, 30);
+      await as(users[1], "public.party_ready($1,true,'Guest')", [state.id]);
+      state = await party(users[0], state.id);
       await assert.rejects(
         as(users[1], "public.game_start($1,$2,$3)", [
           state.id,
@@ -198,6 +209,7 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
         b = await upload(users[1], state);
         state = await submit(users[1], state, b);
         assert.equal(state.match.round.phase, "review");
+        assert.ok(Date.parse(state.match.round.deadline) - Date.parse(state.match.server_now) > 28000);
         assert.equal(state.match.round.entries.length, 2);
         assert.equal(
           (await submit(users[0], state, a)).match.round.entries.length,
