@@ -79,20 +79,23 @@ export async function mediaCall<T>(
   });
 
   if (error) {
-    let detail = "Photo service unavailable. Check the deployed photo Edge Function and retry.";
-
-    if ("context" in error && error.context instanceof Response) {
-      const payload = await error.context
-        .clone()
-        .json()
-        .catch(() => null);
-
-      if (payload?.error) {
-        detail = payload.error;
-      }
+    // React Native's response implementation can differ from the global
+    // Response class, so inspect the response rather than relying on instanceof.
+    const response = error.context;
+    if (response && typeof response.json === "function") {
+      const payload = await response.json().catch(() => null);
+      const message = typeof payload?.error === "string" ? payload.error :
+        typeof payload?.message === "string" ? payload.message : null;
+      if (message) throw new Error(message);
+      if (response.status === 404) throw new Error("Photo service not found. Check the deployed function name.");
+      if (response.status === 401 || response.status === 403) throw new Error("Photo service authorization failed. Reconnect and try again.");
+      if (typeof response.status === "number") throw new Error(`Photo service error (${response.status}). Please retry.`);
     }
-
-    throw new Error(detail);
+    if (error.name === "FunctionsFetchError") {
+      if (error.context?.name === "AbortError") throw new Error("Photo service timed out. Check your connection and retry.");
+      throw new Error("Could not reach the photo service. Check your phone's internet connection and retry.");
+    }
+    throw new Error("Photo service unavailable. Check the deployed photo Edge Function and retry.");
   }
 
   if (data?.error) {
@@ -132,47 +135,38 @@ export async function submitPhoto(
   ticket: UploadTicket,
   onStage?: (stage: PhotoUploadStage) => void,
 ): Promise<Party> {
-  try {
-    // Stage 1: Upload to Supabase Storage
-    onStage?.("uploading");
+  // Stage 1: Upload to Supabase Storage
+  onStage?.("uploading");
 
-    const uploaded = await partyClient()
-      .storage.from("game-photos")
-      .upload(ticket.object_path, decode(photo.base64), {
-        contentType: "image/jpeg",
-        upsert: false,
-      });
-
-    // Allow retries when the photo already exists.
-    if (
-      uploaded.error &&
-      !/already exists|duplicate/i.test(uploaded.error.message)
-    ) {
-      throw uploaded.error;
-    }
-
-    // Stage 2: Validate the photo
-    onStage?.("validating");
-
-    await mediaCall({
-      action: "validate",
-      upload_id: ticket.id,
+  const uploaded = await partyClient()
+    .storage.from("game-photos")
+    .upload(ticket.object_path, decode(photo.base64), {
+      contentType: "image/jpeg",
+      upsert: false,
     });
 
-    // Stage 3: Finalize submission
-    onStage?.("finalizing");
-
-    return await partyRpc<Party>("game_submit", {
-      p_round_id: roundId,
-      p_upload_id: ticket.id,
-      p_request_id: ticket.request,
-    });
-  } catch (error) {
-    console.error(
-      "PHOTO UPLOAD FAILED:",
-      error instanceof Error ? error.message : String(error),
-    );
-
-    throw error;
+  // Allow retries when the photo already exists.
+  if (
+    uploaded.error &&
+    !/already exists|duplicate/i.test(uploaded.error.message)
+  ) {
+    throw uploaded.error;
   }
+
+  // Stage 2: Validate the photo
+  onStage?.("validating");
+
+  await mediaCall({
+    action: "validate",
+    upload_id: ticket.id,
+  });
+
+  // Stage 3: Finalize submission
+  onStage?.("finalizing");
+
+  return await partyRpc<Party>("game_submit", {
+    p_round_id: roundId,
+    p_upload_id: ticket.id,
+    p_request_id: ticket.request,
+  });
 }
