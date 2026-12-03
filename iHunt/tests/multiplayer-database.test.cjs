@@ -6,7 +6,8 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { PGlite } = require("@electric-sql/pglite");
 
-test("multiplayer phases, media permissions, challenges, scoring and cleanup", async (t) => {
+for (const reviewSetup of ["complete", "missing migration", "missing constraints"])
+test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${reviewSetup})`, async (t) => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -35,6 +36,10 @@ test("multiplayer phases, media permissions, challenges, scoring and cleanup", a
       "20261203000400_more_prompts.sql",
       "20261203000500_skip_review.sql",
     ]) {
+      if (file === "20261202000300_review_time.sql" && reviewSetup === "missing migration") continue;
+      if (file === "20261203000300_review_ready.sql" && reviewSetup === "missing constraints") {
+        await db.exec("alter table public.party_rooms drop constraint party_rooms_review_seconds_check; alter table private.game_matches drop constraint game_matches_review_seconds_check;");
+      }
       await db.exec(
         fs.readFileSync(
           path.join(__dirname, "../../supabase/migrations", file),
