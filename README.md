@@ -2,7 +2,7 @@
 
 **A Multiplayer Photo Scavenger Hunt Mobile Game**
 
-Play at ihunt.expo.app
+Play at [ihunt.expo.app](https://ihunt.expo.app)
 
 Current implementation: the Expo app includes Supabase guests, invite-code parties, shared rounds, private photo uploads, automatic-success challenges, Battle voting, results and rematches, plus a solo demo. Deploy the migrations and photo function using [the multiplayer setup guide](supabase/MULTIPLAYER_SETUP.md). Permanent account forms and friends remain simulated. See [the app README](iHunt/README.md).
 
