@@ -20,7 +20,7 @@ iHunt is a social photo scavenger hunt. Friends respond to the same prompt by fi
 
 ## Visual identity
 
-- **Logo:** the supplied `assets/ihunt Logo.png` wordmark appears on the welcome screen and in shared app screens.
+- **Logo:** the supplied `assets/ihunt-logo.png` wordmark appears on the welcome screen and in shared app screens.
 - **Colors:** deep green (`#123D2A`) anchors text and outlines; cream (`#FFF7E5`) provides the background. Orange (`#FF962E`) highlights primary actions, while leaf green (`#57B847`) and yellow (`#FFD85A`) add energy. Pale greens and warm pastels distinguish cards and modes.
 - **Typography:** Fredoka gives headings a rounded, playful feel. Plus Jakarta Sans is used for body copy, labels, and controls.
 - **Components:** rounded cards, strong outlines, simple icons, illustrated photo and camera artwork, and subtle button shadows create a consistent jungle arcade style.

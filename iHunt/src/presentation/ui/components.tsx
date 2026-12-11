@@ -173,7 +173,7 @@ export const Wordmark = ({
   width?: number;
 }) => (
   <Image
-    source={require("../../../assets/ihunt Logo.png")}
+    source={require("../../../assets/ihunt-logo.png")}
     accessibilityLabel="iHunt"
     resizeMode="contain"
     style={{
