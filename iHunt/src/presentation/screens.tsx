@@ -46,7 +46,7 @@ import {
   type PartyInvite,
   type SocialProfile,
 } from "../infrastructure/social/service";
-import { GameNameField, PartyLobby, modeNames } from "./party-components";
+import { GameNameField, ModeSwitcher, PartyLobby, modeNames } from "./party-components";
 import {
   Art,
   Avatar,
@@ -71,7 +71,7 @@ const modes: {
 }[] = [
     {
       id: "album",
-      title: "Album Hunt",
+      title: modeNames.album,
       desc: "Search your camera roll.",
       color: "#FFE1BD",
       steps: [
@@ -82,7 +82,7 @@ const modes: {
     },
     {
       id: "live",
-      title: "Live Hunt",
+      title: modeNames.live,
       desc: "Get up. Find it. Snap it.",
       color: "#DFEDCA",
       steps: [
@@ -93,7 +93,7 @@ const modes: {
     },
     {
       id: "battle",
-      title: "Photo Battle",
+      title: modeNames.battle,
       desc: "Let the best photo win.",
       color: "#FFF0B2",
       steps: [
@@ -487,8 +487,8 @@ export function Home() {
 }
 function ModeDetails() {
   const { mode } = useLocalSearchParams<{ mode: Mode }>();
-  useGameMusic(mode);
   const m = modes.find((x) => x.id === mode) || modes[0];
+  useGameMusic(m.id);
   const party = useParty();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -518,9 +518,13 @@ function ModeDetails() {
   const currentRoomError = /leave your current room/i.test(error);
   return (
     <Shell title="Home" onBack={enterHome}>
-      <View style={[st.artHero, { backgroundColor: m.color }]}>
+      <View style={[st.modeHero, { backgroundColor: m.color }]}>
         <Art mode={m.id} large />
-        <Title>{m.title}</Title>
+        <ModeSwitcher
+          mode={m.id}
+          disabled={busy}
+          onChange={(mode) => router.setParams({ mode })}
+        />
       </View>
       <Title small>Here’s the game plan.</Title>
       {m.steps.map((step, i) => (
@@ -1500,6 +1504,14 @@ const st = StyleSheet.create({
     gap: 16,
     alignItems: "center",
     backgroundColor: "#EAF0DD",
+  },
+  modeHero: {
+    borderRadius: 24,
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 14,
+    gap: 8,
   },
   number: {
     width: 38,

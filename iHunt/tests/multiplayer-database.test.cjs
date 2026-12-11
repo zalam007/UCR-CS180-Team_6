@@ -40,6 +40,7 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
       "20261203000700_skip_results.sql",
       "20261203000800_expand_prompt_pools.sql",
       "20261203000900_fun_prompts.sql",
+      "20261210000100_party_mode.sql",
     ]) {
       if (file === "20261203000600_round_feedback.sql") {
         advanceBeforeRoundFeedback = (await db.query("select pg_get_functiondef('public.game_advance(uuid,uuid,uuid)'::regprocedure) as definition")).rows[0].definition;
@@ -137,6 +138,45 @@ test(`multiplayer phases, media permissions, challenges, scoring and cleanup (${
         u.request,
       ]);
     let state, a, b;
+
+    await t.test("the host can switch modes in the same room before starting", async () => {
+      const original = await makeRoom("album", 3, 5);
+      const changeMode = (user, mode) =>
+        as(user, "public.party_set_mode($1,$2)", [original.id, mode]);
+      try {
+        await assert.rejects(changeMode(users[1], "battle"), /Only the host/);
+        await assert.rejects(changeMode(users[0], "unknown"), /valid game mode/);
+        await assert.rejects(changeMode(users[0], null), /valid game mode/);
+        await assert.rejects(
+          as(null, "public.party_set_mode($1,'battle')", [original.id], "anon"),
+          /permission denied/,
+        );
+
+        const updated = await changeMode(users[0], "battle");
+        assert.equal(updated.mode, "battle");
+        assert.equal(updated.code, original.code);
+        assert.equal(updated.timer, original.timer);
+        assert.equal(updated.lives, original.lives);
+        assert.equal(updated.rounds, original.rounds);
+        assert.equal(updated.revision, original.revision + 1);
+        assert.deepEqual(updated.members, original.members.map((member) =>
+          member.user_id === original.host_id ? member : { ...member, ready: false },
+        ));
+        assert.deepEqual(await party(users[1], original.id), updated);
+        await assert.rejects(start(original), /lobby changed/);
+        await assert.rejects(start(updated), /Everyone must be ready/);
+
+        await as(users[1], "public.party_ready($1,true,'Guest')", [original.id]);
+        const readied = await party(users[0], original.id);
+        assert.deepEqual(await changeMode(users[0], "battle"), readied);
+        const started = await start(readied);
+        assert.equal(started.match.mode, "battle");
+        await assert.rejects(changeMode(users[0], "live"), /locked during a match/);
+      } finally {
+        await as(users[1], "public.party_leave($1)", [original.id]);
+        await as(users[0], "public.party_leave($1)", [original.id]);
+      }
+    });
 
     await t.test("skip review counts every remaining player including spectators", async () => {
       let game = await makeRoom("album", 3);

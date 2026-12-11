@@ -32,6 +32,7 @@ type PartyContext = {
   leaveCurrent: () => Promise<void>;
   ready: (ready: boolean, displayName?: string) => Promise<void>;
   settings: (timer: number, lives: number, rounds: number) => Promise<void>;
+  setMode: (mode: Mode) => Promise<void>;
   setReviewTime: (seconds: number) => Promise<void>;
   setPowerups: (enabled: boolean) => Promise<void>;
   setDifficulty: (difficulty: Difficulty) => Promise<void>;
@@ -296,6 +297,13 @@ export function PartyProvider({ children }: { children: React.ReactNode }) {
             p_rounds: rounds,
           });
           await refresh();
+        },
+        setMode: async (mode) => {
+          const snapshot = await partyRpc<Party>("party_set_mode", {
+            p_room_id: current.current,
+            p_mode: mode,
+          });
+          apply(snapshot);
         },
         setReviewTime: async (seconds) => {
           await partyRpc("party_review_seconds", { p_room_id: current.current, p_seconds: seconds });

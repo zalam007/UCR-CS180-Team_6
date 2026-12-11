@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import * as Crypto from "expo-crypto";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
   Avatar,
@@ -13,7 +13,8 @@ import {
   s,
 } from "./ui/components";
 import { C, F } from "./ui/theme";
-import { difficultyInfo, type Difficulty } from "../domain/game/engine";
+import { difficultyInfo, type Difficulty, type Mode } from "../domain/game/engine";
+import { useGameAudio } from "../application/audio/context";
 import { useParty } from "../application/party/context";
 import {
   partyError,
@@ -26,6 +27,91 @@ export const modeNames = {
   live: "Live Hunt",
   battle: "Photo Battle",
 };
+
+const gameModes = ["album", "live", "battle"] as const;
+
+export function ModeSwitcher({
+  mode,
+  onChange,
+  disabled = false,
+}: {
+  mode: Mode;
+  onChange: (mode: Mode) => void;
+  disabled?: boolean;
+}) {
+  const { playEffect } = useGameAudio();
+  const index = gameModes.indexOf(mode);
+  const orderedModes = [
+    gameModes[(index + gameModes.length - 1) % gameModes.length],
+    mode,
+    gameModes[(index + 1) % gameModes.length],
+  ];
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Game mode"
+      style={modeStyles.options}
+    >
+      {orderedModes.map((option) => {
+        const selected = option === mode;
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected, disabled }}
+            disabled={disabled}
+            onPress={() => {
+              if (selected) return;
+              void playEffect("click");
+              onChange(option);
+            }}
+            style={({ pressed }) => [
+              modeStyles.option,
+              selected && modeStyles.selected,
+              (disabled || pressed) && modeStyles.dimmed,
+            ]}
+          >
+            <Text style={[modeStyles.text, selected && modeStyles.selectedText]}>
+              {modeNames[option]}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const modeStyles = StyleSheet.create({
+  options: {
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  option: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#DCDDD4",
+    backgroundColor: "#F5F4EF",
+  },
+  selected: {
+    flex: 1.35,
+    minHeight: 50,
+    backgroundColor: C.yellow,
+    borderColor: C.green,
+    boxShadow: "0px 2px 0px #123D2A",
+  },
+  dimmed: { opacity: 0.75 },
+  text: { color: "#526458", fontFamily: F.bold, fontSize: 12, textAlign: "center" },
+  selectedText: { color: C.green, fontFamily: F.title, fontSize: 17 },
+});
 
 export function GameNameField() {
   const { name, setName } = useParty();
@@ -89,6 +175,7 @@ export function PartyLobby({
     name,
     ready,
     settings,
+    setMode,
     setReviewTime,
     setPowerups,
     setDifficulty,
@@ -174,7 +261,16 @@ export function PartyLobby({
     party.status !== "lobby" || Date.parse(party.expires_at) <= now;
   return (
     <>
-      <Label>{modeNames[party.mode]} · PARTY LOBBY</Label>
+      {host ? (
+        <ModeSwitcher
+          mode={party.mode}
+          disabled={expired || busy}
+          onChange={(mode) => void act(() => setMode(mode))}
+        />
+      ) : (
+        <Label>{modeNames[party.mode]} · PARTY LOBBY</Label>
+      )}
+      {!!actionError && <Body>{actionError}</Body>}
       {connection !== "live" && <Body>Reconnecting to live updates. Your room is saved.</Body>}
       <Card style={{ backgroundColor: C.green }}>
         <Text style={{ color: C.cream, fontFamily: F.bold }}>ROOM CODE</Text>
@@ -337,7 +433,7 @@ export function PartyLobby({
       </Card>
       {expired ? <Body>This room has expired. Leave it to create a new one.</Body>
         : party.members.length < 2 ? <Body>Invite at least one friend to start.</Body> : null}
-      {!!(actionError || error) && <Body>{actionError || error}</Body>}
+      {!!error && !actionError && <Body>{error}</Body>}
       {!!error && (
         <Button
           title="Refresh room"
