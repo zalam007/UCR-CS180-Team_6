@@ -168,7 +168,7 @@ export function Welcome() {
               : require("../../assets/background.png")
           }
           style={st.screenBackground}
-          resizeMode="stretch"
+          resizeMode="cover"
           accessible={false}
           pointerEvents="none"
           onError={() => {
@@ -253,7 +253,7 @@ function Shell({
         <Image
           source={require("../../assets/background.png")}
           style={st.screenBackground}
-          resizeMode="stretch"
+          resizeMode="cover"
           accessible={false}
           pointerEvents="none"
         />
